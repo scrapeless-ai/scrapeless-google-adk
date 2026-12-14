@@ -10,6 +10,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 QUERY = "travel backpack 30L"
+LITERS = re.compile(r"\b(\d+(?:\.\d+)?)\s*[-–]?\s*l(?:iters?|itres?)?\b", re.IGNORECASE)
+MONEY = re.compile(
+    r"(?:US)?\$\s*(\d[\d,.]*)|\bUSD\s*(\d[\d,.]*)|(\d[\d,.]*)\s*(?:USD|dollars?)\b"
+    r"|\b(?:price(?:d)?(?: of| at| is)?|costs?|at)\s*:?\s*(\d[\d,.]*)(?!\w)",
+    re.IGNORECASE,
+)
 SIZE = re.compile(
     r"\s+(?:size\s+)?(?:\d?x{0,3}[sl]|m)(?:\s*[-/]\s*(?:\d?x{0,3}[sl]|m))?$",
     re.IGNORECASE,
@@ -48,7 +54,10 @@ def http_link(url) -> bool:
 
 def title_check(query: str, title: str) -> tuple[str, str]:
     """Conservative title evidence for the English US example, not a SKU match."""
-    words = re.findall(r"[^\W_]+", query.casefold())
+    # Parse capacities before splitting words so "40 L" isn't a model number.
+    requested = {Decimal(v) for v in LITERS.findall(query)}
+    listed = {Decimal(v) for v in LITERS.findall(title)}
+    words = re.findall(r"[^\W_]+", LITERS.sub(" ", query.casefold()))
     text = " ".join(re.findall(r"[^\W_]+", title.casefold()))
     terms = set(text.split())
     variant = "unspecified"
@@ -56,8 +65,22 @@ def title_check(query: str, title: str) -> tuple[str, str]:
         r"\b(?:non|no|without) (?:anc|active noise)", text
     ):
         variant = "ANC in title"
+    if requested and listed and not listed.issubset(requested):
+        return "capacity mismatch or mixed sizes", variant
+    if requested and not listed:
+        variant = "capacity unverified"
     if not words:
         return "", variant
+    if {"airpods", "earbuds", "earphones", "headphones"} & set(words):
+        if re.search(
+            r"\b(?:cover|skin|sleeve|protector|ear tips?|earhooks?|strap|lanyard)\b",
+            text,
+        ):
+            return "accessory, not earphones", variant
+        if re.search(
+            r"\b(?:single|left|right|one earbud|earbud only|one piece)\b", text
+        ):
+            return "possible single earbud", variant
     # Preserve the product name and generation together, even if the brand is omitted.
     for i, word in enumerate(words):
         if word.isdecimal():
@@ -230,9 +253,14 @@ def validate_note(note: str, rows: list) -> None:
     by_id = {r["id"]: Decimal(r["usd"]) for r in comparable(rows)}
     for line in note.splitlines():
         refs = set(re.findall(r"\[(S\d+)\]", line))
-        allowed = {by_id[ref] for ref in refs} if refs else set(by_id.values())
-        for value in re.findall(r"\$[\d,.]+", line):
-            if usd(value.rstrip(".,")) not in allowed:
+        for amount in MONEY.finditer(line):
+            if len(refs) != 1:
+                raise ValueError(
+                    "Each line with a price must cite exactly one listing."
+                )
+            value = next(v for v in amount.groups() if v)
+            (ref,) = refs
+            if usd("$" + value.rstrip(".,")) != by_id[ref]:
                 raise ValueError("A price does not match the cited listings.")
 
 

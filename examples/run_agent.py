@@ -13,7 +13,8 @@ from listings import QUERY, export_search, http_link, save, write_report
 
 DEFAULT_PROMPT = (
     f"Use shopping_search once for '{QUERY}' in the US, in English, with limit 3. "
-    "Compare the titles, sellers and listed prices. Identify possible size variants. "
+    "Compare the offers and identify possible size variants using title evidence. "
+    "Omit all prices, even as plain numbers. The application displays them. "
     "Cite at least two priced listings by their original row numbers in separate "
     "brackets, like [S1] and [S2]. Do not print URLs or calculate totals. "
     "The application will attach the original links and calculate the range."

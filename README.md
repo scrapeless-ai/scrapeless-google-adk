@@ -23,12 +23,12 @@ Give a Python agent native Google ADK tools for web search, shopping comparisons
 
 ## Quick start
 
-Use Python 3.11 or later and a Scrapeless key with Google Search access. Install from [PyPI](https://pypi.org/project/scrapeless-google-adk/) and run a search without a model key in a macOS or Linux shell.
+Use Python 3.11 or later and a Scrapeless key with Google Search access. Install the latest version from [PyPI](https://pypi.org/project/scrapeless-google-adk/) and run a search without a model key in a macOS or Linux shell.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade scrapeless-google-adk==0.1.1
+python -m pip install --upgrade scrapeless-google-adk
 export SCRAPELESS_API_KEY="YOUR_SCRAPELESS_API_KEY"
 python - <<'PYTHON'
 import asyncio
@@ -46,13 +46,7 @@ Get a key from the [Scrapeless dashboard](https://app.scrapeless.com/?utm_source
 
 ### Get the example scripts
 
-Use the root of an up-to-date checkout or download the matching PyPI source archive below. The wheel installs the tools. Upgrading it leaves previously unpacked scripts unchanged. To refresh `examples/`, unpack the new archive in a fresh directory.
-
-```bash
-python -m pip download --no-deps --no-binary=scrapeless-google-adk scrapeless-google-adk==0.1.1
-tar -xzf scrapeless_google_adk-0.1.1.tar.gz
-cd scrapeless_google_adk-0.1.1
-```
+Run the remaining commands from the root of this checkout. The scripts live in `examples/`. If you downloaded the example ZIP with the integration guide, use its extracted directory instead. Upgrading the installed tools leaves any local scripts unchanged.
 
 ## Compare prices with one Scrapeless key
 
@@ -109,7 +103,7 @@ adk run examples/research_agent
 
 ### Choose a model
 
-Keep the tool-capable model already configured in your ADK application. The example runner defaults to direct Gemini. For another provider, install the optional LiteLLM adapter with `python -m pip install '.[models]'`. Choose one row and replace `MODEL_ID` with a tool-capable model available to your account.
+Keep the tool-capable model already configured in your ADK application. The example runner defaults to direct Gemini. For another provider, install the optional LiteLLM adapter with `python -m pip install --upgrade 'scrapeless-google-adk[models]'`. Choose one row and replace `MODEL_ID` with a tool-capable model available to your account.
 
 | Route | ADK_MODEL | Additional key |
 | --- | --- | --- |
@@ -144,11 +138,11 @@ python examples/run_agent.py --require-tool shopping_search --require-tool scrap
 | `analysis.json` | Model output before citation checks. Keep this file if validation fails. |
 | `report.md` | Price range, spread, links from the search response and model observations. |
 
-The [example filter](examples/listings.py) checks English titles against query terms, including adjacent model numbers. It flags likely accessories, bundles and some non-new items. Excluded prices stay out of the model input and the range. The agent also omits shopping snippets, which can contradict titles. A missing ANC label leaves the version unknown. Check the seller page before treating offers as equivalent. These heuristics can miss matches or keep unrelated items. Direct SDK and tool results are unchanged.
+The [example filter](examples/listings.py) checks English titles against query terms, including adjacent model numbers. It flags likely accessories, individual earbuds, bundles, some non-new items and explicit capacity mismatches. When a title omits the requested capacity, the row stays in the sample with a `capacity unverified` label. Excluded prices stay out of the model input and the range. The agent also omits shopping snippets, which can contradict titles. A missing ANC label leaves the version unknown. Check the seller page before treating offers as equivalent. These heuristics can miss matches or keep unrelated items. Direct SDK and tool results are unchanged.
 
 The export removes exact duplicate rows apart from rank. Matching seller and title after stripping a trailing size label suggests a possible variant. Review these groups manually. The range uses at least two distinct rows with US dollar prices and HTTP(S) links. It counts listings, not unique models.
 
-The default agent must return the requested shopping search or its matching continuation. Both paths check bracketed row IDs and explicit dollar amounts before writing the report. The checks cannot prove every model claim. Cross-check the saved rows. Custom prompts print results without exporting a comparison.
+The default agent must return the requested shopping search or its matching continuation. Both report paths check bracketed row IDs. Each line with a dollar amount must cite exactly one listing with that price. The table and range are calculated from the saved rows. The checks cannot prove every model claim. Cross-check the saved rows. Custom prompts print results without exporting a comparison.
 
 ### Credentials and data flow
 
@@ -274,6 +268,10 @@ python -m unittest discover -s tests -v
 ```
 
 The tests use fixtures and require no credentials. The scripts in `examples/` make live requests.
+
+## License
+
+[MIT](LICENSE) · Copyright (c) 2026 Scrapeless
 
 ## Related projects and support
 

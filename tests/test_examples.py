@@ -258,6 +258,51 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
             required={"shopping_search", "scrape_markdown"},
         )
 
+    def test_screen_parts_and_volume_in_both_comparisons(self):
+        cases = [
+            ("Apple AirPods 4", "Silicone Protective Cover for Apple AirPods 4", False),
+            ("Apple AirPods 4", "Apple AirPods 4 Left Earbud Only", False),
+            ("AirPods 4", "Single Right AirPods 4", False),
+            ("AirPods 4", "Right AirPod for AirPods 4", False),
+            ("AirPods 4", "AirPods 4 with USB-C Charging Case", True),
+            ("40L carry-on backpack", "Travel Backpack 15L", False),
+            ("40 L carry-on backpack", "Travel Backpack 15 litres", False),
+            ("40-liter backpack", "15-Liter Backpack", False),
+            ("40L backpack", "Convertible Backpack 15L / 40L", False),
+            ("40L backpack", "Carry-on Backpack 40 liters", True),
+            ("40 L backpack", "40L travel backpack", True),
+            ("30L backpack", "Backpack 30.5L", False),
+        ]
+        for query, title, expected in cases:
+            with self.subTest(title=title, query=query):
+                raw = [{**ROWS[0], "title": title}]
+                rows = listings.prepare(raw, query)
+                self.assertEqual(bool(listings.comparable(rows)), expected)
+                data = listings.screen_shopping(
+                    SimpleNamespace(name="shopping_search"),
+                    {"query": query},
+                    None,
+                    {"status": "success", "results": raw},
+                )
+                self.assertEqual("price" in data["results"][0], expected)
+
+    def test_each_amount_must_have_one_matching_source(self):
+        rows = listings.prepare(ROWS)
+        for note in (
+            "Offer [S1] $109 and second [S2] $85",
+            "Offer [S1] USD 109.00 and second [S2] 85 USD",
+            "Offer [S1] $ 109\n[S2] $85",
+            "Offer [S1] 109 USD\n[S2] 85 USD",
+            "Compare [S1] and [S2]\nPrice $85",
+            "Offer [S1] at a price of 109\nOffer [S2] costs 85 dollars",
+            "Offer [S1] $85 and [S2] $109",
+            "Presented at 109 for [S1] and at 85 for [S2]",
+        ):
+            with self.subTest(note=note), self.assertRaises(ValueError):
+                listings.validate_note(note, rows)
+        listings.validate_note("Offer [S1] $85.00\nOffer [S2] 109 USD", rows)
+        listings.validate_note("Compare [S1] with [S2]", rows)
+
     def test_invalid_analysis(self):
         rows = listings.prepare(ROWS)
         for note in (
