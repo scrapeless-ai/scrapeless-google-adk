@@ -44,17 +44,13 @@ PYTHON
 
 Get a key from the [Scrapeless dashboard](https://app.scrapeless.com/?utm_source=github&utm_medium=referral&utm_campaign=scrapeless-google-adk&utm_content=repository-readme). The command calls [an ADK FunctionTool](examples/check_search.py) with the query `IANA example domains`. Look for `status: success` and inspect the titles and links in `results`. An empty list means the service returned no matches. Rankings change.
 
-### Get the example scripts
-
-Run the remaining commands from the root of this checkout. The scripts live in `examples/`. If you downloaded the example ZIP with the integration guide, use its extracted directory instead. Upgrading the installed tools leaves any local scripts unchanged.
-
 ## Compare prices with one Scrapeless key
 
-The [fixed workflow](examples/compare.py) calls ADK tools directly. It uses Google Shopping for listings and AI Scraper for a ChatGPT summary. Enable both products on your Scrapeless account. You do not need a model-provider key for this path.
+The installed [comparison command](src/scrapeless_google_adk/compare.py) calls ADK tools directly. It uses Google Shopping for listings and AI Scraper for a ChatGPT summary. Enable both products on your Scrapeless account. You do not need a model-provider key for this path.
 
 ```bash
-python examples/compare.py search --output-dir outputs/guide
-python examples/compare.py report --output-dir outputs/guide
+python -m scrapeless_google_adk.compare search --output-dir outputs/guide
+python -m scrapeless_google_adk.compare report --output-dir outputs/guide
 ```
 
 The first command searches the US for `travel backpack 30L` and saves up to five rows. Use `--query "40L carry-on backpack"` on the search step and a new directory for another comparison. The report step sends selected listing fields to AI Scraper. If either step is pending, repeat that step with the same directory. Search and AI job IDs are saved when available. The report checks up to 12 more times, five seconds apart.
@@ -62,7 +58,7 @@ The first command searches the US for `travel backpack 30L` and saves up to five
 To check one authorized product page, run this optional command **between** search and report. Replace the URL with a page for the specified listing.
 
 ```bash
-python examples/compare.py page --output-dir outputs/guide --id S1 --url "YOUR_AUTHORIZED_PRODUCT_URL"
+python -m scrapeless_google_adk.compare page --output-dir outputs/guide --id S1 --url "YOUR_AUTHORIZED_PRODUCT_URL"
 ```
 
 Read `page.json` for the excerpt and separate title and price matches. A matching string cannot prove stock or a final price. This step never follows search links automatically.
@@ -87,19 +83,20 @@ root_agent = Agent(
 )
 ```
 
-Set a [Gemini API key](https://aistudio.google.com/apikey) in the same shell. Run the [complete agent](examples/research_agent/agent.py) through the [single-turn runner](examples/run_agent.py).
+Set a [Gemini API key](https://aistudio.google.com/apikey) in the same shell. Run the [complete agent](src/scrapeless_google_adk/research_agent.py) through the [single-turn runner](src/scrapeless_google_adk/run_agent.py).
 
 ```bash
 export GOOGLE_API_KEY="YOUR_GOOGLE_API_KEY"
-python examples/run_agent.py --output-dir outputs/agent
+python -m scrapeless_google_adk.run_agent --output-dir outputs/agent
 ```
 
-The default prompt requests three US listings for `travel backpack 30L`. Check the call arguments, the `shopping_search: success` event, the returned rows and the final comparison. Match prices to titles and sizes. A listing cannot establish inventory or checkout cost. To run another question or open an interactive session, use either command below.
+The default prompt requests three US listings for `travel backpack 30L`. Check the call arguments, the `shopping_search: success` event, the returned rows and the final comparison. Match prices to titles and sizes. A listing cannot establish inventory or checkout cost. To ask a different question, run the following command.
 
 ```bash
-python examples/run_agent.py "Read https://example.org/ as Markdown and explain its purpose."
-adk run examples/research_agent
+python -m scrapeless_google_adk.run_agent "Read https://example.org/ as Markdown and explain its purpose."
 ```
+
+From a repository checkout, you can also open an interactive session with `adk run examples/research_agent`.
 
 ### Choose a model
 
@@ -115,9 +112,10 @@ Keep the tool-capable model already configured in your ADK application. The exam
 For example, to use OpenAI, set these variables in place of the Gemini key. The selected provider receives the conversation and tool results and may charge for model use.
 
 ```bash
-export ADK_MODEL="openai/MODEL_ID"
+python -m pip install --upgrade 'scrapeless-google-adk[models]'
+export ADK_MODEL="openai/gpt-4.1-mini"
 export OPENAI_API_KEY="YOUR_OPENAI_API_KEY"
-python examples/run_agent.py
+python -m scrapeless_google_adk.run_agent
 ```
 
 ### Inspect the comparison
@@ -127,7 +125,7 @@ The fixed workflow and the default agent comparison write files in the chosen ou
 For a custom question, use `--require-tool` once per mandatory tool. The runner exits with an error if a requested tool is skipped, an attempted tool fails, a task stays pending, or the returned results are unusable. A pending search can complete through a matching `search_result` call. These checks apply to the example runner.
 
 ```bash
-python examples/run_agent.py --require-tool shopping_search --require-tool scrape_markdown \
+python -m scrapeless_google_adk.run_agent --require-tool shopping_search --require-tool scrape_markdown \
   "Search US offers for Apple AirPods 4. Read https://support.apple.com/en-us/109525 and compare the listed variants with Apple's model numbers. Flag unknown versions."
 ```
 
@@ -138,7 +136,7 @@ python examples/run_agent.py --require-tool shopping_search --require-tool scrap
 | `analysis.json` | Model output before citation checks. Keep this file if validation fails. |
 | `report.md` | Price range, spread, links from the search response and model observations. |
 
-The [example filter](examples/listings.py) checks English titles against query terms, including adjacent model numbers. It flags likely accessories, individual earbuds, bundles, some non-new items and explicit capacity mismatches. When a title omits the requested capacity, the row stays in the sample with a `capacity unverified` label. Excluded prices stay out of the model input and the range. The agent also omits shopping snippets, which can contradict titles. A missing ANC label leaves the version unknown. Check the seller page before treating offers as equivalent. These heuristics can miss matches or keep unrelated items. Direct SDK and tool results are unchanged.
+The [example filter](src/scrapeless_google_adk/listings.py) checks English titles against query terms, including adjacent model numbers. It flags likely accessories, individual earbuds, bundles, some non-new items and explicit capacity mismatches. When a title omits the requested capacity, the row stays in the sample with a `capacity unverified` label. Excluded prices stay out of the model input and the range. The agent also omits shopping snippets, which can contradict titles. A missing ANC label leaves the version unknown. Check the seller page before treating offers as equivalent. These heuristics can miss matches or keep unrelated items. Direct SDK and tool results are unchanged.
 
 The export removes exact duplicate rows apart from rank. Matching seller and title after stripping a trailing size label suggests a possible variant. Review these groups manually. The range uses at least two distinct rows with US dollar prices and HTTP(S) links. It counts listings, not unique models.
 

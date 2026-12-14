@@ -65,24 +65,37 @@ The example uses Gemini. Configure your own ADK-supported model and its
 credentials before running the agent. Your provider receives tool results
 and may charge for model use. Only request authorized public data.
 
-The wheel includes the Python tools. For runnable scripts such as
-`examples/compare.py`, download and unpack the source archive from the
-[PyPI release files](https://pypi.org/project/scrapeless-google-adk/#files).
+## Compare Google Shopping listings
 
-## Comparison examples
-
-The comparison scripts screen shopping titles before calculating the price
-range. Review the `excluded` column in `listings.csv` for omitted rows. An
-unknown edition still needs verification. The agent runner reports failed
-or unfinished tool calls and accepts repeated `--require-tool` flags to
-check for skipped steps.
-
-Upgrading the wheel does not replace local examples. To get the scripts
-from the latest release, use a fresh directory on macOS or Linux.
+The latest version installs both commands. Run them in an empty working
+directory. The fixed workflow searches for up to five US listings for
+`travel backpack 30L`. It uses Google Search and AI Scraper with the same
+Scrapeless key. Enable both products before running it.
 
 ```bash
-python -m pip download --no-deps --no-binary=scrapeless-google-adk scrapeless-google-adk
-tar -xzf scrapeless_google_adk-*.tar.gz
-cd scrapeless_google_adk-*/
-python examples/run_agent.py --help
+python -m scrapeless_google_adk.compare search --output-dir outputs/guide
+python -m scrapeless_google_adk.compare report --output-dir outputs/guide
 ```
+
+Check the `excluded` column in `outputs/guide/listings.csv` and review
+`outputs/guide/report.md`. The report requires at least two distinct
+listings with USD prices and links. Check unverified capacities and
+variants with sellers. If a task is pending, repeat the same command
+with the same directory. For a new search, use a new directory.
+
+## Run the shopping agent
+
+The following example uses the OpenAI API and Scrapeless Google Search.
+Keep your Scrapeless key and set your own OpenAI key. Both services may
+charge for usage.
+
+```bash
+python -m pip install --upgrade 'scrapeless-google-adk[models]'
+export ADK_MODEL="openai/gpt-4.1-mini"
+export OPENAI_API_KEY="YOUR_OPENAI_API_KEY"
+python -m scrapeless_google_adk.run_agent --output-dir outputs/agent
+```
+
+Look for `shopping_search: success` and inspect `outputs/agent/report.md`.
+Use a new directory on each run. If you omit `ADK_MODEL`, the agent uses
+Gemini and requires `GOOGLE_API_KEY`.

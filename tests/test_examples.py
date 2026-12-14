@@ -8,12 +8,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-with patch.object(
-    sys, "path", [str(Path(__file__).resolve().parents[1] / "examples"), *sys.path]
-):
-    import compare
-    import listings
-    import run_agent
+from scrapeless_google_adk import compare, listings, run_agent
 
 ROWS = [
     {
@@ -159,7 +154,7 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resumed["results"], first["results"])
         self.assertIn("$8", str(raw))
 
-    @patch("compare.call")
+    @patch.object(compare, "call")
     async def test_saved_search_is_screened_again_before_analysis(self, call):
         data = {
             "args": {"query": "Apple AirPods 4"},
@@ -329,7 +324,7 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(listings.comparable(rows)), 2)
         self.assertEqual(listings.csv_value(" =1+2"), "' =1+2")
 
-    @patch("compare.call")
+    @patch.object(compare, "call")
     async def test_resumes_original_search(self, call):
         listings.save(
             self.folder / "search-task.json", {"args": ARGS, "task_id": "job"}
@@ -342,7 +337,7 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await compare.search(self.folder, None)
 
-    @patch("compare.call")
+    @patch.object(compare, "call")
     async def test_ai_resume_and_page(self, call):
         rows = listings.prepare(ROWS)
         call.return_value = {
