@@ -15,9 +15,15 @@ Give a Python agent native Google ADK tools for web search, shopping comparisons
   <a href="https://www.linkedin.com/company/scrapeless/?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=scrapeless-google-adk&amp;utm_content=repository-readme"><img src="assets/linkedin.png" alt="Follow Scrapeless on LinkedIn" width="190" height="28" /></a>
 </p>
 
+| Goal | Start here | Credentials |
+| --- | --- | --- |
+| Check one tool | [Quick start](#quick-start) | Scrapeless |
+| Save a price report | [Fixed workflow](#compare-prices-with-one-scrapeless-key) | Scrapeless with AI Scraper |
+| Let a model choose tools | [ADK agent](#add-tools-to-an-agent) | Scrapeless and your model provider |
+
 ## Quick start
 
-Run a web search without a model key. Use Python 3.11 or newer, a Scrapeless account with Google Search access, and a shell with access to this repository.
+Run a web search without a model key. Replace the key placeholder in the commands below. Use Python 3.11 or newer, a Scrapeless account with Google Search access, and a shell with access to this repository.
 
 ```bash
 git clone https://github.com/scrapeless-ai/scrapeless-google-adk.git
@@ -29,7 +35,26 @@ export SCRAPELESS_API_KEY="YOUR_SCRAPELESS_API_KEY"
 python examples/check_search.py
 ```
 
-Copy your key from the [Scrapeless dashboard](https://app.scrapeless.com/?utm_source=github&utm_medium=referral&utm_campaign=scrapeless-google-adk&utm_content=repository-readme). The command calls [an ADK FunctionTool](examples/check_search.py) with the query `IANA example domains`. Look for `status: success` and inspect the titles and links in `results`. An empty list means the service returned no matches. Rankings change.
+Get a key from the [Scrapeless dashboard](https://app.scrapeless.com/?utm_source=github&utm_medium=referral&utm_campaign=scrapeless-google-adk&utm_content=repository-readme). The command calls [an ADK FunctionTool](examples/check_search.py) with the query `IANA example domains`. Look for `status: success` and inspect the titles and links in `results`. An empty list means the service returned no matches. Rankings change.
+
+## Compare prices with one Scrapeless key
+
+The [fixed workflow](examples/compare.py) calls ADK tools directly. It uses Google Shopping for listings and AI Scraper for a ChatGPT summary. Enable both products on your Scrapeless account. You do not need a model-provider key for this path.
+
+```bash
+python examples/compare.py search --output-dir outputs/guide
+python examples/compare.py report --output-dir outputs/guide
+```
+
+The first command searches the US for `travel backpack 30L` and saves up to five rows. Use `--query "40L carry-on backpack"` on the search step and a new directory for another comparison. The report step sends selected listing fields to AI Scraper. If either step is pending, repeat that step with the same directory. Search and AI job IDs are saved when available. The report checks up to 12 more times, five seconds apart.
+
+To check one authorized product page, run this optional command **between** search and report. Replace the URL with a page for the specified listing.
+
+```bash
+python examples/compare.py page --output-dir outputs/guide --id S1 --url "YOUR_AUTHORIZED_PRODUCT_URL"
+```
+
+Read `page.json` for the excerpt and separate title and price matches. A matching string cannot prove stock or a final price. This step never follows search links automatically.
 
 ## Add tools to an agent
 
@@ -55,20 +80,54 @@ Set a [Gemini API key](https://aistudio.google.com/apikey) in the same shell. Ru
 
 ```bash
 export GOOGLE_API_KEY="YOUR_GOOGLE_API_KEY"
+python examples/run_agent.py --output-dir outputs/agent
+```
+
+The default prompt requests three US listings for `travel backpack 30L`. Check the call arguments, the `shopping_search: success` event, the returned rows and the final comparison. Match prices to titles and sizes. A listing cannot establish inventory or checkout cost. To run another question or open an interactive session, use either command below.
+
+```bash
+python examples/run_agent.py "Read https://example.org/ as Markdown and explain its purpose."
+adk run examples/research_agent
+```
+
+### Choose a model
+
+Keep the tool-capable model already configured in your ADK application. The example runner defaults to direct Gemini. For another provider, install the optional LiteLLM adapter with `python -m pip install '.[models]'`. Choose one row and replace `MODEL_ID` with a tool-capable model available to your account.
+
+| Route | ADK_MODEL | Additional key |
+| --- | --- | --- |
+| Gemini (default) | `gemini-flash-latest` | `GOOGLE_API_KEY` |
+| OpenAI | `openai/MODEL_ID` | `OPENAI_API_KEY` |
+| Anthropic | `anthropic/MODEL_ID` | `ANTHROPIC_API_KEY` |
+| OpenRouter | `openrouter/google/gemini-3.1-flash-lite` | `OPENROUTER_API_KEY` |
+
+For example, to use OpenAI, set these variables in place of the Gemini key. The selected provider receives the conversation and tool results and may charge for model use.
+
+```bash
+export ADK_MODEL="openai/MODEL_ID"
+export OPENAI_API_KEY="YOUR_OPENAI_API_KEY"
 python examples/run_agent.py
 ```
 
-The default prompt compares three US listings for `travel backpack 30L`. Check the call arguments, the `shopping_search: success` event, the returned rows and the final comparison. Match prices to titles and sizes. A listing cannot establish inventory or checkout cost. To run another question or open an interactive session, use either command below.
+### Inspect the comparison
 
-```bash
-python examples/run_agent.py "Read https://example.com/ as Markdown and explain its purpose."
-adk run examples/research_agent
-```
+Both comparison paths write files in the chosen output directory. Use a fresh directory for each new run.
+
+| File | What to verify |
+| --- | --- |
+| `search.json` | Search arguments, timestamp and the original tool response before grouping. |
+| `listings.csv` | Listing IDs, candidate groups, sellers, prices, ratings and links. |
+| `analysis.json` | Model output before citation checks. Keep this file if validation fails. |
+| `report.md` | Price range, spread, links from the search response and model observations. |
+
+The [export code](examples/listings.py) removes exact duplicate rows apart from rank. Matching seller and title after stripping a trailing size label suggests a possible variant. Review these groups manually. The range uses at least two distinct rows with US dollar prices and HTTP(S) links. It counts listings, not unique models.
+
+The default agent must return the requested shopping search or its matching continuation. Both paths check bracketed row IDs and explicit dollar amounts before writing the report. The checks cannot prove every model claim. Cross-check the saved rows. Custom prompts print results without exporting a comparison.
 
 ### Credentials and data flow
 
 - Constructors accept `api_key=` or read `SCRAPELESS_API_KEY`, then `SCRAPELESS_KEY`. Keep credentials out of prompts and version control. The SDK also supports a local `.env` file. See [.env.example](.env.example).
-- The example uses Gemini directly by default. For the optional OpenRouter route, install `python -m pip install '.[openrouter]'`, set `OPENROUTER_API_KEY` and set `ADK_MODEL=openrouter/google/gemini-3.1-flash-lite`. This sends the conversation and tool outputs through OpenRouter. The direct search check skips both model providers.
+- For compatibility, `.[openrouter]` installs the same dependencies as `.[models]`. With the OpenRouter route, the conversation and tool responses pass through OpenRouter.
 - Searches, URL requests and AI prompts go to Scrapeless. Calls can consume credits. Use public test data and authorized pages. The example prints tool arguments and results. Apply your own URL allowlist when accepting untrusted input.
 
 ## Tool reference
@@ -85,36 +144,100 @@ Each tool returns a Python dictionary with `status` set to `success`, `pending` 
 
 `web_search()` is an alias of `google_search()`. Both register as `google_search`. Choose one.
 
-### Resume a job
+## Product examples
 
-Python `await` waits for a tool call. Crawl and AI Scraper jobs can continue remotely. Each result tool checks one job once. Here is a one-page crawl that preserves the ID for later checks.
+Each snippet runs independently with your Scrapeless key. Save one as `product.py` and run `python product.py` in the activated environment. Each run can consume credits. The Crawl and AI Scraper examples check a pending task once.
+
+### Scraping API
+
+```python
+import asyncio
+from scrapeless_google_adk import shopping_search
+
+result = asyncio.run(shopping_search().run_async(
+    args={"query": "travel backpack 30L", "gl": "us", "hl": "en", "limit": 3},
+    tool_context=None,
+))
+print(result)
+```
+
+Inspect `results` for titles, links and listed prices. A missing price is unknown. To resume, call `search_result()` with the saved `task_id`, `shopping=True` and the original limit.
+
+### Crawl
 
 ```python
 import asyncio
 from scrapeless_google_adk import crawl_result, crawl_start
 
-async def main():
-    job = await crawl_start().run_async(
-        args={"url": "https://example.com/", "limit": 1}, tool_context=None
-    )
-    print(job)
-    if job["status"] == "pending":
-        await asyncio.sleep(5)
-        result = await crawl_result().run_async(
-            args={"task_id": job["task_id"]}, tool_context=None
-        )
-        print(result)
-
-asyncio.run(main())
+job = asyncio.run(crawl_start().run_async(
+    args={"url": "https://example.com/", "limit": 1}, tool_context=None
+))
+print(job)
+if job["status"] == "pending":
+    task_id = job["task_id"]
+    print(asyncio.run(crawl_result().run_async(
+        args={"task_id": task_id}, tool_context=None
+    )))
 ```
 
-If still pending, repeat only the result call with the original ID. Searches perform up to ten additional checks two seconds apart. The SDK HTTP timeout is 45 seconds per request. Waiting locally does not cancel the remote job.
+Keep the printed ID. The first check may still be pending. On success, inspect `pages`, source URLs and Markdown for the expected content.
+
+### Web Unlocker
+
+```python
+import asyncio
+from scrapeless_google_adk import scrape_markdown
+
+page = asyncio.run(scrape_markdown().run_async(
+    args={"url": "https://example.org/", "max_chars": 2000},
+    tool_context=None,
+))
+print(page)
+```
+
+Check `url`, `markdown` and `truncated`. For this page, look for the explanation about documentation examples. For static HTML, import and use `scrape_html()` and inspect `html`.
+
+### AI Scraper
+
+```python
+import asyncio
+from scrapeless_google_adk import ai_scraper_result, ai_scraper_start
+
+job = asyncio.run(ai_scraper_start().run_async(
+    args={"prompt": "What is 12 plus 15? Reply with only the number."},
+    tool_context=None,
+))
+print(job)
+if job["status"] == "pending":
+    task_id = job["task_id"]
+    print(asyncio.run(ai_scraper_result().run_async(
+        args={"task_id": task_id}, tool_context=None
+    )))
+```
+
+This calls ChatGPT through Scrapeless. With `status` set to `success`, check that `answer` contains 27. No separate model key is needed for this tool.
+
+### Resume a job
+
+If you see `pending`, save the following as `resume.py`, replace the ID and run `python resume.py` later. For AI Scraper, replace both occurrences of `crawl_result` with `ai_scraper_result`. Running the original start script again creates a new task.
+
+```python
+import asyncio
+from scrapeless_google_adk import crawl_result
+
+print(asyncio.run(crawl_result().run_async(
+    args={"task_id": "YOUR_TASK_ID"}, tool_context=None
+)))
+```
+
+Search performs up to ten additional checks two seconds apart. The SDK timeout is 45 seconds per HTTP request. A local timeout does not cancel a remote task.
 
 ## Troubleshooting
 
 - **Missing credentials or access errors**. Check the environment of the process running ADK and the enabled products in your dashboard.
 - **No matches or missing prices**. Try a broader query, verify the market and inspect the original listing. Keep unknown values empty.
 - **Page errors**. Check the source URL and expected body. Even a successful retrieval may contain a login screen, an error or unrelated content.
+- **Missing report**. Check the tool name, query, usable prices, source links and IDs in the saved analysis. Repeating the report step reuses the saved response.
 - **No tool event**. Ask explicitly for the relevant tool and verify that the model supports function calling. Inspect the tool response before relying on the answer.
 
 ## Development
