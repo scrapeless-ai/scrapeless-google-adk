@@ -46,21 +46,103 @@ def http_link(url) -> bool:
         return False
 
 
-def prepare(rows: list) -> list:
+def title_check(query: str, title: str) -> tuple[str, str]:
+    """Conservative title evidence for the English US example, not a SKU match."""
+    words = re.findall(r"[^\W_]+", query.casefold())
+    text = " ".join(re.findall(r"[^\W_]+", title.casefold()))
+    terms = set(text.split())
+    variant = "unspecified"
+    if re.search(r"\b(?:anc|active noise cancell?ation)\b", text) and not re.search(
+        r"\b(?:non|no|without) (?:anc|active noise)", text
+    ):
+        variant = "ANC in title"
+    if not words:
+        return "", variant
+    # Preserve the product name and generation together, even if the brand is omitted.
+    for i, word in enumerate(words):
+        if word.isdecimal():
+            phrase = " ".join(words[max(0, i - 1) : i + 1])
+            if f" {phrase} " not in f" {text} ":
+                return "model not in title", variant
+    # The sample search includes both "backpack" and "ruckpack" listings.
+    if "backpack" in words and terms.intersection({"pack", "daypack", "ruckpack"}):
+        terms.add("backpack")
+    tokens = set(words) - {"for", "the", "and", "with", "new", "buy", "us"}
+    if tokens and not tokens.intersection(terms):
+        return "product not in title", variant
+    if "backpack" in words and "backpack" not in terms:
+        return "product not in title", variant
+    if "anc" in words and variant == "unspecified":
+        return "ANC not established by title", variant
+    if re.search(
+        r"\b(?:bundle|accessories|refurbished|renewed|used|replacement|open box)\b",
+        text,
+    ):
+        return "bundle, part or condition needs review", variant
+    if (
+        "case" not in words
+        and "case" in terms
+        and not re.search(
+            r"\bwith (?:a )?(?:usb c )?(?:wireless )?charging case\b", text
+        )
+    ):
+        return "possible case only", variant
+    return "", variant
+
+
+def screen_shopping(tool, args, tool_context, tool_response):
+    """ADK callback. Withhold excluded data and preserve the original row numbers."""
+    if tool.name == "shopping_search":
+        query = args.get("query", "")
+        if tool_response.get("status") == "pending":
+            tool_context.state["temp:shopping:" + tool_response["task_id"]] = query
+    elif tool.name == "search_result" and args.get("shopping"):
+        query = tool_context.state.get("temp:shopping:" + args["task_id"])
+        if not query:
+            return {"status": "error", "error": "Missing original shopping query."}
+    else:
+        return None
+    if tool_response.get("status") != "success":
+        return None
+    results = []
+    for index, row in enumerate(tool_response["results"], 1):
+        reason, variant = title_check(query, str(row.get("title") or ""))
+        item = {"id": f"S{index}"}
+        if reason:
+            item["excluded"] = reason
+        else:
+            # Descriptions can contradict titles or refer to other variants.
+            item.update({k: v for k, v in row.items() if k != "snippet"})
+            item["variant"] = variant
+        results.append(item)
+    return {**tool_response, "results": results}
+
+
+def prepare(rows: list, query: str = "") -> list:
     """Retain original row IDs. Only collapse exact copies of a returned record."""
     unique = []
     groups = {}
     seen = set()
     for index, row in enumerate(rows, 1):
-        if not isinstance(row, dict) or not str(row.get("title") or "").strip():
+        if not isinstance(row, dict):
             continue
-        key = json.dumps(
-            {k: v for k, v in row.items() if k != "position"}, sort_keys=True
+        title = str(row.get("title") or "").strip()
+        if not title and not row.get("excluded"):
+            continue
+        # Redacted placeholders have no product fields. Keep each for audit.
+        key = (
+            index
+            if row.get("excluded")
+            else json.dumps(
+                {k: v for k, v in row.items() if k not in ("position", "id")},
+                sort_keys=True,
+            )
         )
         if key in seen:
             continue
         seen.add(key)
-        title = str(row["title"]).strip()
+        reason, variant = title_check(query, title)
+        reason = row.get("excluded") or reason
         seller = str(row.get("source") or "").strip()
         base = SIZE.sub("", title).casefold()
         group = (seller.casefold(), base) if seller and base else index
@@ -73,6 +155,8 @@ def prepare(rows: list) -> list:
                 "candidate_group": group_id,
                 "title": title,
                 "seller": seller,
+                "variant": variant,
+                "excluded": reason,
                 "price": row.get("price") or "",
                 "usd": str(price) if price is not None else "",
                 "rating": row.get("rating", ""),
@@ -84,7 +168,7 @@ def prepare(rows: list) -> list:
 
 
 def comparable(rows):
-    return [row for row in rows if row["usd"] and row["link"]]
+    return [row for row in rows if not row["excluded"] and row["usd"] and row["link"]]
 
 
 def csv_value(value):
@@ -107,7 +191,7 @@ def export_search(folder: Path, args: dict, response: dict) -> list:
             "response": response,
         },
     )
-    rows = prepare(response["results"])
+    rows = prepare(response["results"], args["query"])
     if rows:
         with (folder / "listings.csv").open("x", encoding="utf-8-sig", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=list(rows[0]))
@@ -120,7 +204,7 @@ def export_search(folder: Path, args: dict, response: dict) -> list:
         print(
             row["id"],
             row["candidate_group"],
-            row["price"] or "no price",
+            row["excluded"] or row["price"] or "no price",
             "link present" if row["link"] else "no link",
         )
     if len(comparable(rows)) < 2:
@@ -177,18 +261,19 @@ def write_report(folder: Path, rows: list, note: str, *, page=None):
             f"Spread: ${max(amounts) - min(amounts):,.2f}."
         ),
         "",
-        "| ID | Group | Title | Seller | Price | Listing |",
-        "|---|---|---|---|---|---|",
+        "| ID | Group | Title | Seller | Version evidence | Price | Listing |",
+        "|---|---|---|---|---|---|---|",
     ]
-    for r in rows:
+    for r in priced:
         fields = [
-            cell(r[k]) for k in ("id", "candidate_group", "title", "seller", "price")
+            cell(r[k])
+            for k in ("id", "candidate_group", "title", "seller", "variant", "price")
         ]
         fields.append(f"[Source](<{r['link']}>)" if r["link"] else "Missing")
         lines.append("| " + " | ".join(fields) + " |")
     lines += [
         "",
-        "Groups are review hints based on seller and title. Check size, shipping, taxes and stock separately.",
+        "This range spans screened listings, possibly different versions. Missing variant labels do not establish a standard edition. Groups are review hints based on seller and title. Check size, shipping, taxes and stock separately.",
         "",
         "## Model observations",
         "",

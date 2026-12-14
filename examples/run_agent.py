@@ -20,54 +20,85 @@ DEFAULT_PROMPT = (
 )
 
 
-async def inspect_events(events, prompt, folder):
+async def inspect_events(events, prompt, folder, *, required=()):
     comparison = prompt == DEFAULT_PROMPT
     calls = {}
     pending = {}
+    completed = set()
+    attempted = set()
+    failures = []
     shopping = None
-    usable = False
     answer = ""
     async for event in events:
         for call in event.get_function_calls():
+            attempted.add(call.name)
             calls[(call.name, call.id)] = call.args or {}
             print(f"Calling {call.name} with {call.args}", flush=True)
         for response in event.get_function_responses():
             data = response.response or {}
             name = response.name
             args = calls.pop((name, response.id), None)
-            print(f"{name}: {data.get('status', 'unknown')}", flush=True)
+            status = data.get("status")
+            task_id = data.get("task_id")
+            print(f"{name}: {status or 'unknown'}", flush=True)
             if data.get("error"):
                 print(data["error"])
-            if data.get("task_id") and data.get("status") != "success":
-                print("Task ID:", data["task_id"])
+            if task_id and status != "success":
+                print("Task ID:", task_id)
             if args is None:
+                failures.append(f"{name}: unmatched response")
                 continue
-            if name == "search_result" and args.get("shopping") is True:
-                original = pending.get(args.get("task_id"))
-                if original is None or data.get("task_id") != args.get("task_id"):
+            if name == "search_result":
+                original = pending.get(task_id)
+                if (
+                    not original
+                    or args.get("task_id") != task_id
+                    or args.get("shopping", False) != (original[0] == "shopping_search")
+                ):
+                    failures.append("search_result: unmatched task")
                     continue
-                args = original
-                name = "shopping_search"
-            if name == "shopping_search" and data.get("status") == "pending":
-                pending[data["task_id"]] = args
-            if data.get("status") != "success":
+                name, args = original
+            if (
+                status == "pending"
+                and task_id
+                and name in ("shopping_search", "google_search")
+            ):
+                pending[task_id] = (name, args)
                 continue
+            if status != "success" or data.get("error"):
+                failures.append(f"{name}: {status or 'invalid status'}")
+                continue
+
             if name == "scrape_markdown":
-                usable |= bool(data.get("markdown", "").strip()) and data.get(
+                usable = bool((data.get("markdown") or "").strip()) and data.get(
                     "url"
                 ) == args.get("url")
-            rows = data.get("results") or []
-            if name in ("google_search", "shopping_search", "search_result"):
-                usable |= any(
+            elif name in ("shopping_search", "google_search"):
+                rows = data.get("results") or []
+                usable = any(
                     row.get("title") and http_link(row.get("link")) for row in rows
                 )
                 for row in rows:
-                    print(
-                        "  ",
-                        row.get("title"),
-                        row.get("price", ""),
-                        row.get("source", ""),
-                    )
+                    if row.get("excluded"):
+                        print(row["id"], "excluded:", row["excluded"])
+                    else:
+                        print(
+                            "  ",
+                            row.get("title"),
+                            row.get("price", ""),
+                            row.get("source", ""),
+                        )
+            else:
+                usable = False
+            if not usable:
+                detail = "no usable evidence"
+                if comparison and name == "shopping_search":
+                    detail = "need two distinct listings with prices and links"
+                failures.append(f"{name}: {detail}")
+                continue
+            if response.name == "search_result":
+                del pending[task_id]
+            completed.add(name)
             if name == "shopping_search" and (
                 args.get("query", "").strip().casefold() == QUERY.casefold()
                 and args.get("gl", "us").lower() == "us"
@@ -79,6 +110,11 @@ async def inspect_events(events, prompt, folder):
             answer = "".join(
                 p.text or "" for p in event.content.parts or [] if not p.thought
             )
+    failures.extend(f"{name}: missing response" for name, _ in calls)
+    failures.extend(f"{name}: pending {job}" for job, (name, _) in pending.items())
+    failures.extend(f"{name}: not called" for name in sorted(set(required) - attempted))
+    if failures:
+        raise ValueError("Incomplete run: " + "; ".join(failures))
     if comparison:
         if shopping is None:
             raise ValueError(
@@ -87,12 +123,12 @@ async def inspect_events(events, prompt, folder):
         rows = export_search(folder, *shopping)
         save(folder / "analysis.json", {"answer": answer})
         write_report(folder, rows, answer)
-    elif not usable or not answer.strip():
+    elif not completed or not answer.strip():
         raise ValueError("Expected usable tool results and a final answer.")
     print(answer)
 
 
-async def main(prompt: str, folder: Path | None = None) -> None:
+async def main(prompt: str, folder: Path | None = None, *, required=()) -> None:
     from research_agent import root_agent
 
     if prompt == DEFAULT_PROMPT:
@@ -115,15 +151,28 @@ async def main(prompt: str, folder: Path | None = None) -> None:
             run_config=RunConfig(max_llm_calls=5),
         )
         async with aclosing(events):
-            await inspect_events(events, prompt, folder)
+            await inspect_events(events, prompt, folder, required=required)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path)
+    parser.add_argument(
+        "--require-tool",
+        choices=("shopping_search", "google_search", "scrape_markdown"),
+        action="append",
+        default=[],
+        help="Require successful evidence from this tool. Repeat for several tools.",
+    )
     parser.add_argument("prompt", nargs="*")
     args = parser.parse_args()
     try:
-        asyncio.run(main(" ".join(args.prompt) or DEFAULT_PROMPT, args.output_dir))
+        asyncio.run(
+            main(
+                " ".join(args.prompt) or DEFAULT_PROMPT,
+                args.output_dir,
+                required=args.require_tool,
+            )
+        )
     except (ValueError, FileExistsError) as exc:
         raise SystemExit(str(exc)) from None

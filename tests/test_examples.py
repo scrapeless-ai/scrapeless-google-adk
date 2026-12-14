@@ -57,6 +57,129 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
             events(turns, note), run_agent.DEFAULT_PROMPT, self.folder
         )
 
+    async def test_failed_page_must_not_be_masked_by_shopping(self):
+        url = "https://example.org/"
+        for response in (
+            {"status": "error", "error": "Service error"},
+            {"status": "success", "url": url, "markdown": " "},
+            {"status": "success", "url": url + "other", "markdown": "Wrong page"},
+        ):
+            turns = [
+                ("shopping_search", ARGS, SUCCESS),
+                ("scrape_markdown", {"url": url}, response),
+            ]
+            for prompt in ("Compare and verify", run_agent.DEFAULT_PROMPT):
+                with self.assertRaisesRegex(ValueError, "scrape_markdown"):
+                    await run_agent.inspect_events(
+                        events(turns, "Compare [S1] and [S2]"), prompt, self.folder
+                    )
+        self.assertFalse((self.folder / "report.md").exists())
+
+    async def test_pending_or_omitted_task_is_not_success(self):
+        turns = [("shopping_search", ARGS, SUCCESS)]
+        with self.assertRaisesRegex(ValueError, "scrape_markdown"):
+            await run_agent.inspect_events(
+                events(turns, "done"), "custom", None, required={"scrape_markdown"}
+            )
+        turns.append(("google_search", ARGS, {"status": "pending", "task_id": "wait"}))
+        with self.assertRaisesRegex(ValueError, "pending"):
+            await run_agent.inspect_events(events(turns, "done"), "custom", None)
+        turns.append(
+            ("search_result", {"task_id": "wait"}, {**SUCCESS, "task_id": "wait"})
+        )
+        await run_agent.inspect_events(
+            events(turns, "done"),
+            "custom",
+            None,
+            required={"google_search", "shopping_search"},
+        )
+
+    def test_filter_keeps_audit_ids_and_rejects_bad_prices(self):
+        raw = [
+            {
+                **ROWS[0],
+                "title": "Values in Education and Education in Values",
+                "price": "$80",
+            },
+            {
+                **ROWS[0],
+                "title": "Apple AirPods 4 with Active Noise Cancellation",
+                "price": "$105",
+            },
+            {
+                **ROWS[0],
+                "title": "AirPods 4 Apple",
+                "price": "$100.26",
+                "snippet": "Noise Canceling",
+            },
+            {**ROWS[0], "title": "AirPods 4 case only", "price": "$8"},
+            {**ROWS[0], "title": "AirPods 4 with accessories", "price": "$40"},
+            {**ROWS[0], "title": "AirPods 3", "price": "$70"},
+            {**ROWS[0], "title": "Apple Air Pod 4", "price": "$90"},
+        ]
+        args = {"query": "Apple AirPods 4"}
+        rows = listings.export_search(
+            self.folder, args, {"status": "success", "results": raw}
+        )
+        self.assertEqual([r["id"] for r in listings.comparable(rows)], ["S2", "S3"])
+        self.assertEqual(rows[2]["variant"], "unspecified")
+        self.assertEqual(rows[1]["variant"], "ANC in title")
+        self.assertIn("Values in Education", (self.folder / "search.json").read_text())
+        with self.assertRaises(ValueError):
+            listings.validate_note("Compare [S1] vs [S2]", rows)
+        listings.write_report(self.folder, rows, "Compare [S2] vs [S3]")
+        report = (self.folder / "report.md").read_text()
+        self.assertNotIn("$80", report)
+        self.assertIn("$4.74", report)
+
+    def test_model_never_receives_excluded_prices_even_on_resume(self):
+        args = {"query": "Apple AirPods 4"}
+        context = SimpleNamespace(state={})
+        shopping = SimpleNamespace(name="shopping_search")
+        raw = {
+            "status": "success",
+            "results": [
+                {**ROWS[0], "title": "Off topic", "price": "$8"},
+                {**ROWS[1], "title": "Apple AirPods 4", "snippet": "Noise canceling"},
+            ],
+        }
+        first = listings.screen_shopping(shopping, args, context, raw)
+        self.assertNotIn("$8", str(first))
+        self.assertNotIn("Noise canceling", str(first))
+        self.assertEqual(first["results"][1]["id"], "S2")
+        listings.screen_shopping(
+            shopping, args, context, {"status": "pending", "task_id": "job"}
+        )
+        resumed = listings.screen_shopping(
+            SimpleNamespace(name="search_result"),
+            {"shopping": True, "task_id": "job"},
+            context,
+            {**raw, "task_id": "job"},
+        )
+        self.assertEqual(resumed["results"], first["results"])
+        self.assertIn("$8", str(raw))
+
+    @patch("compare.call")
+    async def test_saved_search_is_screened_again_before_analysis(self, call):
+        data = {
+            "args": {"query": "Apple AirPods 4"},
+            "response": {
+                "results": [
+                    {**ROWS[0], "title": "Other", "price": "$8"},
+                    {**ROWS[0], "title": "AirPods 4 with ANC"},
+                    {**ROWS[1], "title": "Apple AirPods 4"},
+                ]
+            },
+        }
+        listings.save(self.folder / "search.json", data)
+        call.return_value = {"status": "success", "answer": "Compare [S2] vs [S3]"}
+        with patch.object(
+            sys, "argv", ["compare.py", "report", "--output-dir", str(self.folder)]
+        ):
+            await compare.main()
+        self.assertNotIn('"$8"', call.await_args.kwargs["prompt"])
+        self.assertNotIn("Other", (self.folder / "report.md").read_text())
+
     async def test_wrong_tool_or_wrong_query(self):
         for name, args in (
             ("google_search", ARGS),
@@ -101,6 +224,39 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ]
             )
+
+    def test_screened_duplicates_and_placeholders_do_not_create_prices(self):
+        query = "Apple AirPods 4"
+        rows = listings.prepare(
+            [
+                {"id": "S1", "excluded": "model not in title"},
+                {**ROWS[0], "id": "S2", "title": "AirPods 4"},
+                {**ROWS[0], "id": "S3", "title": "AirPods 4"},
+                {**ROWS[1], "id": "S4", "title": "AirPods 4 non-ANC"},
+            ],
+            query,
+        )
+        self.assertEqual([r["id"] for r in listings.comparable(rows)], ["S2", "S4"])
+        self.assertEqual(rows[0]["excluded"], "model not in title")
+        self.assertEqual(rows[-1]["variant"], "unspecified")
+        self.assertTrue(listings.title_check(query + " ANC", "Apple AirPods 4")[0])
+
+    async def test_required_tools_succeed_together(self):
+        url = "https://example.org/"
+        turns = [
+            ("shopping_search", ARGS, SUCCESS),
+            (
+                "scrape_markdown",
+                {"url": url},
+                {"status": "success", "url": url, "markdown": "Source"},
+            ),
+        ]
+        await run_agent.inspect_events(
+            events(turns, "done"),
+            "custom",
+            None,
+            required={"shopping_search", "scrape_markdown"},
+        )
 
     def test_invalid_analysis(self):
         rows = listings.prepare(ROWS)

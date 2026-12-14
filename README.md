@@ -128,16 +128,25 @@ python examples/run_agent.py
 
 ### Inspect the comparison
 
-Both comparison paths write files in the chosen output directory. Use a fresh directory for each new run.
+The fixed workflow and the default agent comparison write files in the chosen output directory. Use a fresh directory for each new run.
+
+For a custom question, use `--require-tool` once per mandatory tool. The runner exits with an error if a requested tool is skipped, an attempted tool fails, a task stays pending, or the returned results are unusable. A pending search can complete through a matching `search_result` call. These checks apply to the example runner.
+
+```bash
+python examples/run_agent.py --require-tool shopping_search --require-tool scrape_markdown \
+  "Search US offers for Apple AirPods 4. Read https://support.apple.com/en-us/109525 and compare the listed variants with Apple's model numbers. Flag unknown versions."
+```
 
 | File | What to verify |
 | --- | --- |
-| `search.json` | Search arguments, timestamp and the original tool response before grouping. |
-| `listings.csv` | Listing IDs, candidate groups, sellers, prices, ratings and links. |
+| `search.json` | Search arguments, timestamp and tool response before grouping. The fixed workflow retains raw rows. The agent replaces excluded rows with their IDs and reasons. |
+| `listings.csv` | Listing IDs, candidate groups, variant evidence, exclusion reasons, sellers, prices, ratings and links. |
 | `analysis.json` | Model output before citation checks. Keep this file if validation fails. |
 | `report.md` | Price range, spread, links from the search response and model observations. |
 
-The [export code](examples/listings.py) removes exact duplicate rows apart from rank. Matching seller and title after stripping a trailing size label suggests a possible variant. Review these groups manually. The range uses at least two distinct rows with US dollar prices and HTTP(S) links. It counts listings, not unique models.
+The [example filter](examples/listings.py) checks English titles against query terms, including adjacent model numbers. It flags likely accessories, bundles and some non-new items. Excluded prices stay out of the model input and the range. The agent also omits shopping snippets, which can contradict titles. A missing ANC label leaves the version unknown. Check the seller page before treating offers as equivalent. These heuristics can miss matches or keep unrelated items. Direct SDK and tool results are unchanged.
+
+The export removes exact duplicate rows apart from rank. Matching seller and title after stripping a trailing size label suggests a possible variant. Review these groups manually. The range uses at least two distinct rows with US dollar prices and HTTP(S) links. It counts listings, not unique models.
 
 The default agent must return the requested shopping search or its matching continuation. Both paths check bracketed row IDs and explicit dollar amounts before writing the report. The checks cannot prove every model claim. Cross-check the saved rows. Custom prompts print results without exporting a comparison.
 
