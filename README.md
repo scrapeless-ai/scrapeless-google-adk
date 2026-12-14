@@ -23,19 +23,36 @@ Give a Python agent native Google ADK tools for web search, shopping comparisons
 
 ## Quick start
 
-Run a web search without a model key. Replace the key placeholder in the commands below. Use Python 3.11 or newer, a Scrapeless account with Google Search access, and a shell with access to this repository.
+Use Python 3.11 or later and a Scrapeless key with Google Search access. Install from [PyPI](https://pypi.org/project/scrapeless-google-adk/) and run a search without a model key in a macOS or Linux shell.
 
 ```bash
-git clone https://github.com/scrapeless-ai/scrapeless-google-adk.git
-cd scrapeless-google-adk
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install .
+python -m pip install scrapeless-google-adk==0.1.0
 export SCRAPELESS_API_KEY="YOUR_SCRAPELESS_API_KEY"
-python examples/check_search.py
+python - <<'PYTHON'
+import asyncio
+from scrapeless_google_adk import web_search
+
+result = asyncio.run(web_search().run_async(
+    args={"query": "IANA example domains", "limit": 3},
+    tool_context=None,
+))
+print(result)
+PYTHON
 ```
 
 Get a key from the [Scrapeless dashboard](https://app.scrapeless.com/?utm_source=github&utm_medium=referral&utm_campaign=scrapeless-google-adk&utm_content=repository-readme). The command calls [an ADK FunctionTool](examples/check_search.py) with the query `IANA example domains`. Look for `status: success` and inspect the titles and links in `results`. An empty list means the service returned no matches. Rankings change.
+
+### Get the example scripts
+
+If you have a checkout, run the remaining commands from its root. Otherwise, download the matching source archive from PyPI in the same shell. The wheel installs the tools. The archive also includes the scripts under `examples/`.
+
+```bash
+python -m pip download --no-deps --no-binary=scrapeless-google-adk scrapeless-google-adk==0.1.0
+tar -xzf scrapeless_google_adk-0.1.0.tar.gz
+cd scrapeless_google_adk-0.1.0
+```
 
 ## Compare prices with one Scrapeless key
 
