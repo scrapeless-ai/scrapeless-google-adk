@@ -28,7 +28,7 @@ Use Python 3.11 or later and a Scrapeless key with Google Search access. Install
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install scrapeless-google-adk==0.1.0
+python -m pip install --upgrade scrapeless-google-adk==0.1.1
 export SCRAPELESS_API_KEY="YOUR_SCRAPELESS_API_KEY"
 python - <<'PYTHON'
 import asyncio
@@ -46,12 +46,12 @@ Get a key from the [Scrapeless dashboard](https://app.scrapeless.com/?utm_source
 
 ### Get the example scripts
 
-If you have a checkout, run the remaining commands from its root. Otherwise, download the matching source archive from PyPI in the same shell. The wheel installs the tools. The archive also includes the scripts under `examples/`.
+Use the root of an up-to-date checkout or download the matching PyPI source archive below. The wheel installs the tools. Upgrading it leaves previously unpacked scripts unchanged. To refresh `examples/`, unpack the new archive in a fresh directory.
 
 ```bash
-python -m pip download --no-deps --no-binary=scrapeless-google-adk scrapeless-google-adk==0.1.0
-tar -xzf scrapeless_google_adk-0.1.0.tar.gz
-cd scrapeless_google_adk-0.1.0
+python -m pip download --no-deps --no-binary=scrapeless-google-adk scrapeless-google-adk==0.1.1
+tar -xzf scrapeless_google_adk-0.1.1.tar.gz
+cd scrapeless_google_adk-0.1.1
 ```
 
 ## Compare prices with one Scrapeless key

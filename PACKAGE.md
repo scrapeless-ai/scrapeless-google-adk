@@ -9,7 +9,7 @@ tool directly or register it with an agent that uses your existing model.
 Use Python 3.11 or later.
 
 ```bash
-python -m pip install scrapeless-google-adk
+python -m pip install --upgrade scrapeless-google-adk
 ```
 
 Get a key from the [Scrapeless dashboard](https://app.scrapeless.com/).
@@ -68,3 +68,21 @@ and may charge for model use. Only request authorized public data.
 The wheel includes the Python tools. For runnable scripts such as
 `examples/compare.py`, download and unpack the source archive from the
 [PyPI release files](https://pypi.org/project/scrapeless-google-adk/#files).
+
+## Updated comparison examples
+
+The comparison scripts screen shopping titles before calculating the price
+range. Review the `excluded` column in `listings.csv` for omitted rows. An
+unknown edition still needs verification. The agent runner reports failed
+or unfinished tool calls and accepts repeated `--require-tool` flags to
+check for skipped steps.
+
+Upgrading the wheel does not replace local examples. To get the updated
+scripts, run these commands in a fresh directory on macOS or Linux.
+
+```bash
+python -m pip download --no-deps --no-binary=scrapeless-google-adk scrapeless-google-adk==0.1.1
+tar -xzf scrapeless_google_adk-0.1.1.tar.gz
+cd scrapeless_google_adk-0.1.1
+python examples/run_agent.py --help
+```
