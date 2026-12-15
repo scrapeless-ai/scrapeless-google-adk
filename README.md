@@ -4,8 +4,6 @@
 
 # Scrapeless for Google ADK
 
-**[View scrapeless-google-adk on PyPI ↗](https://pypi.org/project/scrapeless-google-adk/)** · `pip install scrapeless-google-adk`
-
 Give a Python agent native Google ADK tools for web search, shopping comparisons, page retrieval, site crawls and AI answers.
 
 **[$5 free credits · No credit card required → Sign up](https://app.scrapeless.com/passport/register?utm_source=github&utm_medium=referral&utm_campaign=scrapeless-google-adk&utm_content=repository-readme)**
@@ -23,14 +21,21 @@ Give a Python agent native Google ADK tools for web search, shopping comparisons
 | Save a price report | [Fixed workflow](#compare-prices-with-one-scrapeless-key) | Scrapeless with AI Scraper |
 | Let a model choose tools | [ADK agent](#add-tools-to-an-agent) | Scrapeless and your model provider |
 
-## Quick start
+## 📦 Installation
 
-Use Python 3.11 or later and a Scrapeless key with Google Search access. Install the latest version from [PyPI](https://pypi.org/project/scrapeless-google-adk/) and run a search without a model key in a macOS or Linux shell.
+Use Python 3.11 or later. On macOS or Linux, create a virtual environment and install [scrapeless-google-adk from PyPI](https://pypi.org/project/scrapeless-google-adk/).
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade scrapeless-google-adk
+```
+
+## Quick start
+
+Get an API key with Google Search access from the [Scrapeless dashboard](https://app.scrapeless.com/?utm_source=github&utm_medium=referral&utm_campaign=scrapeless-google-adk&utm_content=repository-readme). Run the example in the same terminal. You do not need a model API key.
+
+```bash
 export SCRAPELESS_API_KEY="YOUR_SCRAPELESS_API_KEY"
 python - <<'PYTHON'
 import asyncio
@@ -44,7 +49,7 @@ print(result)
 PYTHON
 ```
 
-Get a key from the [Scrapeless dashboard](https://app.scrapeless.com/?utm_source=github&utm_medium=referral&utm_campaign=scrapeless-google-adk&utm_content=repository-readme). The command calls [an ADK FunctionTool](examples/check_search.py) with the query `IANA example domains`. Look for `status: success` and inspect the titles and links in `results`. An empty list means the service returned no matches. Rankings change.
+The command calls [an ADK FunctionTool](examples/check_search.py) with the query `IANA example domains`. Look for `status: success` and inspect the titles and links in `results`. An empty list means the service returned no matches. Rankings change.
 
 ## Compare prices with one Scrapeless key
 
