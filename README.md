@@ -4,6 +4,8 @@
 
 # Scrapeless for Google ADK
 
+**[View scrapeless-google-adk on PyPI ↗](https://pypi.org/project/scrapeless-google-adk/)** · `pip install scrapeless-google-adk`
+
 Give a Python agent native Google ADK tools for web search, shopping comparisons, page retrieval, site crawls and AI answers.
 
 **[$5 free credits · No credit card required → Sign up](https://app.scrapeless.com/passport/register?utm_source=github&utm_medium=referral&utm_campaign=scrapeless-google-adk&utm_content=repository-readme)**
