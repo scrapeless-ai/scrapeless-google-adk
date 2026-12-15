@@ -1,3 +1,4 @@
+import asyncio
 import ipaddress
 import os
 import re
@@ -51,6 +52,27 @@ def error(message: str, task_id: str | None = None) -> dict:
     if task_id:
         result["task_id"] = task_id
     return result
+
+
+async def query_task(fetch, task_id: str):
+    """Retry a dropped status read once, without ever submitting a new task."""
+    try:
+        return await asyncio.to_thread(fetch, task_id)
+    except ScrapelessError as exc:
+        message = str(exc).lower()
+        if not any(
+            reason in message
+            for reason in (
+                "unexpected_eof",
+                "connection reset",
+                "connection aborted",
+                "remote end closed",
+                "read timed out",
+            )
+        ):
+            raise
+        await asyncio.sleep(2)
+        return await asyncio.to_thread(fetch, task_id)
 
 
 def request_error(exc: ScrapelessError, task_id: str | None = None) -> dict:

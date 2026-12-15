@@ -147,6 +147,29 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
             "Body",
         )
 
+    @patch("scrapeless_google_adk.jobs.asyncio.sleep", new_callable=AsyncMock)
+    @patch("scrapeless_google_adk.jobs.client")
+    async def test_dropped_status_read_reuses_id_without_resubmission(
+        self, factory, sleep
+    ):
+        service = factory.return_value.ai_scraper
+        read = service.get_task_result
+        read.side_effect = [
+            ScrapelessError("SSL: UNEXPECTED_EOF_WHILE_READING"),
+            {"status": "success", "task_result": {"result_text": "27"}},
+        ]
+        data = await run(sc.ai_scraper_result(), task_id="job")
+        self.assertEqual(data["answer"], "27")
+        self.assertEqual([c.args for c in read.call_args_list], [("job",), ("job",)])
+        sleep.assert_awaited_once()
+        service.create_task.assert_not_called()
+        for message, attempts in [("403", 1), ("connection reset", 2)]:
+            read.reset_mock()
+            read.side_effect = ScrapelessError(message)
+            data = await run(sc.ai_scraper_result(), task_id="job")
+            self.assertEqual(data["status"], "error")
+            self.assertEqual(read.call_count, attempts)
+
     @patch("scrapeless_google_adk.jobs.client")
     async def test_ai_task(self, factory):
         service = factory.return_value.ai_scraper

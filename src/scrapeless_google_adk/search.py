@@ -5,7 +5,7 @@ from google.adk.tools import FunctionTool
 from scrapeless import ScrapelessError
 from scrapeless.types import ScrapingTaskRequest
 
-from ._common import client, error, request_error, valid_id
+from ._common import client, error, query_task, request_error, valid_id
 
 
 def _results(data: dict, section: str, limit: int, task_id: str | None) -> dict:
@@ -53,7 +53,7 @@ async def _search(
         if task_id is not None:
             if not valid_id(task_id):
                 return error("Invalid search task ID.")
-            response = await asyncio.to_thread(service.get_task_result, task_id)
+            response = await query_task(service.get_task_result, task_id)
         else:
             if not isinstance(query, str) or not query.strip():
                 return error("A non-empty query is required.")
@@ -84,7 +84,7 @@ async def _search(
             if attempt == 10:
                 return {"status": "pending", "task_id": task_id, "shopping": shopping}
             await asyncio.sleep(2)
-            response = await asyncio.to_thread(service.get_task_result, task_id)
+            response = await query_task(service.get_task_result, task_id)
     except ScrapelessError as exc:
         return request_error(exc, task_id)
 

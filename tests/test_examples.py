@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from scrapeless_google_adk import compare, listings, run_agent
 
@@ -219,6 +219,129 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ]
             )
+
+    @patch.dict("os.environ", {"SCRAPELESS_API_KEY": "fixture"}, clear=True)
+    async def test_all_registered_tools_complete_in_one_turn(self):
+        from scrapeless_google_adk.research_agent import root_agent
+
+        names = [tool.name for tool in root_agent.tools]
+        self.assertEqual(len(names), 9)
+        self.assertEqual(sorted(names), run_agent.TOOL_NAMES)
+        page = {"url": "https://example.org/"}
+        job = {"task_id": "job"}
+        pending = {**job, "status": "pending"}
+        done = {**job, "status": "success"}
+        turns = [
+            ("google_search", ARGS, pending),
+            ("shopping_search", ARGS, SUCCESS),
+            ("scrape_markdown", page, {**page, "status": "success", "markdown": "Hi"}),
+            ("scrape_html", page, {**page, "status": "success", "html": "<p>Hi</p>"}),
+            ("crawl_start", page, pending),
+            ("ai_scraper_start", {"prompt": "12 + 15"}, pending),
+            ("crawl_result", job, pending),
+            ("ai_scraper_result", job, {**done, "answer": "27"}),
+            ("search_result", job, {**job, **SUCCESS}),
+            ("crawl_result", job, {**done, "pages": [{**page, "markdown": "Hi"}]}),
+        ]
+        await run_agent.inspect_events(
+            events(turns, "done"), "custom", None, required=names
+        )
+
+    async def test_ai_immediate_answer_or_skipped_lookup(self):
+        turns = [
+            (
+                "ai_scraper_start",
+                {"prompt": "12 + 15"},
+                {"status": "success", "task_id": "job", "answer": "27"},
+            )
+        ]
+        await run_agent.inspect_events(events(turns, "27"), "custom", None)
+        with self.assertRaisesRegex(ValueError, "ai_scraper_result: not called"):
+            await run_agent.inspect_events(
+                events(turns, "27"), "custom", None, required=["ai_scraper_result"]
+            )
+
+    async def test_job_must_match_service_id_and_result(self):
+        page = {"url": "https://example.org/"}
+        job = {"task_id": "job"}
+        pending = {**job, "status": "pending"}
+        done = {**job, "status": "success"}
+        crawl = ("crawl_start", page, pending)
+        ai = ("ai_scraper_start", {"prompt": "12 + 15"}, pending)
+        cases = [
+            [crawl, ("ai_scraper_result", job, {**done, "answer": "27"})],
+            [ai, ("ai_scraper_result", {"task_id": "other"}, {**done, "answer": "27"})],
+            [crawl, ("crawl_result", job, {**done, "pages": [{"markdown": "No URL"}]})],
+            [
+                crawl,
+                ("crawl_result", job, {**done, "pages": [{**page, "markdown": " "}]}),
+            ],
+            [ai, ("ai_scraper_result", job, {**done, "answer": " "})],
+            [ai, ("ai_scraper_result", job, pending)],
+            [("scrape_html", page, {**page, "status": "success", "markdown": "Hi"})],
+            [
+                (
+                    "scrape_html",
+                    page,
+                    {
+                        "status": "success",
+                        "url": "https://example.com/",
+                        "html": "<p>Wrong</p>",
+                    },
+                )
+            ],
+        ]
+        for turns in cases:
+            with self.subTest(turns=turns), self.assertRaises(ValueError):
+                await run_agent.inspect_events(
+                    events([("google_search", ARGS, SUCCESS), *turns], "done"),
+                    "custom",
+                    None,
+                )
+
+    @patch.dict("os.environ", {"SCRAPELESS_API_KEY": "fixture"}, clear=True)
+    @patch("asyncio.sleep", new_callable=AsyncMock)
+    async def test_agent_polls_only_result_tools_and_stops(self, sleep):
+        from scrapeless_google_adk.research_agent import _after_tool
+
+        args = {"task_id": "job"}
+        pending = {**args, "status": "pending"}
+        tool = SimpleNamespace(
+            name="crawl_start", run_async=AsyncMock(return_value=pending)
+        )
+        await _after_tool(tool, args, None, pending)
+        tool.run_async.assert_not_awaited()
+        tool.name = "crawl_result"
+        self.assertEqual(await _after_tool(tool, args, None, pending), pending)
+        self.assertEqual(tool.run_async.await_count, 12)
+        tool.run_async.assert_awaited_with(args=args, tool_context=None)
+        tool.name = "ai_scraper_result"
+        done = {**args, "status": "success", "answer": "27"}
+        tool.run_async = AsyncMock(side_effect=[pending, done])
+        self.assertEqual(await _after_tool(tool, args, None, pending), done)
+        self.assertEqual(tool.run_async.await_count, 2)
+
+    @patch.dict("os.environ", {"SCRAPELESS_API_KEY": "fixture"}, clear=True)
+    def test_page_tools_require_a_user_supplied_url(self):
+        from scrapeless_google_adk.research_agent import _check_url
+
+        url = "https://example.org/docs"
+        content = SimpleNamespace(parts=[SimpleNamespace(text=f"Read {url}.")])
+        context = SimpleNamespace(user_content=content)
+        for name in ("scrape_markdown", "scrape_html", "crawl_start"):
+            tool = SimpleNamespace(name=name)
+            self.assertIsNone(_check_url(tool, {"url": url}, context))
+            for other in (
+                "https://example.org/",
+                url + "?extra=1",
+                "https://example.net/",
+            ):
+                self.assertEqual(
+                    _check_url(tool, {"url": other}, context)["status"], "error"
+                )
+        self.assertIsNone(
+            _check_url(SimpleNamespace(name="google_search"), {}, context)
+        )
 
     def test_screened_duplicates_and_placeholders_do_not_create_prices(self):
         query = "Apple AirPods 4"

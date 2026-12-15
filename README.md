@@ -65,7 +65,9 @@ Read `page.json` for the excerpt and separate title and price matches. A matchin
 
 ## Add tools to an agent
 
-Each constructor returns a `FunctionTool`. ADK passes model arguments to the tool, which calls the Scrapeless Python SDK directly. No MCP server is required.
+The [built-in agent](src/scrapeless_google_adk/research_agent.py) registers all nine [Scrapeless tools](#tool-reference). It can search the web and Google Shopping, read Markdown or HTML, crawl sites and submit prompts to ChatGPT through AI Scraper. The model selects tools for each request. Enable the products you plan to use. For single pages and crawl starting points, provide the exact authorized URL in your message. The built-in agent checks it against your message before calling the tool.
+
+For your own agent, choose the tools you need. Each constructor returns an ADK `FunctionTool` backed by the Scrapeless Python SDK. This example adds four tools for shopping research.
 
 ```python
 from google.adk.agents import Agent
@@ -83,7 +85,7 @@ root_agent = Agent(
 )
 ```
 
-Set a [Gemini API key](https://aistudio.google.com/apikey) in the same shell. Run the [complete agent](src/scrapeless_google_adk/research_agent.py) through the [single-turn runner](src/scrapeless_google_adk/run_agent.py).
+To try the built-in agent, set a [Gemini API key](https://aistudio.google.com/apikey) in the same shell and run the [single-turn runner](src/scrapeless_google_adk/run_agent.py).
 
 ```bash
 export GOOGLE_API_KEY="YOUR_GOOGLE_API_KEY"
@@ -118,16 +120,27 @@ export OPENAI_API_KEY="YOUR_OPENAI_API_KEY"
 python -m scrapeless_google_adk.run_agent
 ```
 
-### Inspect the comparison
+### Request specific tools
 
-The fixed workflow and the default agent comparison write files in the chosen output directory. Use a fresh directory for each new run.
+For a custom question, repeat `--require-tool` for each mandatory tool. The runner accepts all nine registered names. It exits with an error if a required tool is skipped, a call fails, a task stays pending, or the results lack usable evidence. For example, to check one authorized page with Crawl, run the following command.
 
-For a custom question, use `--require-tool` once per mandatory tool. The runner exits with an error if a requested tool is skipped, an attempted tool fails, a task stays pending, or the returned results are unusable. A pending search can complete through a matching `search_result` call. These checks apply to the example runner.
+```bash
+python -m scrapeless_google_adk.run_agent --require-tool crawl_start --require-tool crawl_result \
+  "Crawl https://example.com/ with limit 1. Check the task and summarize the page."
+```
+
+The runner matches each result to its original task ID and service in the same run. For a pending crawl or AI Scraper job, the agent can check the same ID up to twelve more times, five seconds apart. If it stays pending, keep the printed ID and use the corresponding Python result tool. Rerunning the original prompt may start a new job. Only require a result tool if you expect a separate lookup. AI Scraper and searches can return results immediately.
+
+To combine shopping and page retrieval, use both tool names.
 
 ```bash
 python -m scrapeless_google_adk.run_agent --require-tool shopping_search --require-tool scrape_markdown \
   "Search US offers for Apple AirPods 4. Read https://support.apple.com/en-us/109525 and compare the listed variants with Apple's model numbers. Flag unknown versions."
 ```
+
+### Inspect the comparison
+
+The fixed workflow and the default agent comparison write files in the chosen output directory. Use a fresh directory for each new run.
 
 | File | What to verify |
 | --- | --- |
@@ -146,7 +159,7 @@ The default agent must return the requested shopping search or its matching cont
 
 - Constructors accept `api_key=` or read `SCRAPELESS_API_KEY`, then `SCRAPELESS_KEY`. Keep credentials out of prompts and version control. The SDK also supports a local `.env` file. See [.env.example](.env.example).
 - For compatibility, `.[openrouter]` installs the same dependencies as `.[models]`. With the OpenRouter route, the conversation and tool responses pass through OpenRouter.
-- Searches, URL requests and AI prompts go to Scrapeless. Calls can consume credits. Use public test data and authorized pages. The example prints tool arguments and results. Apply your own URL allowlist when accepting untrusted input.
+- Searches, URL requests and AI prompts go to Scrapeless. Calls can consume credits. Use public test data and authorized pages. The example prints tool arguments and results. Ask for AI Scraper explicitly to send a public prompt to ChatGPT. Apply your own URL allowlist when accepting untrusted input.
 
 ## Tool reference
 

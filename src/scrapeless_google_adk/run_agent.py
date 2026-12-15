@@ -10,7 +10,17 @@ from google.adk.agents.run_config import RunConfig
 from google.adk.runners import InMemoryRunner
 from google.genai import types
 
+from ._common import valid_id
 from .listings import QUERY, export_search, http_link, save, write_report
+
+RESULT_TOOL = {
+    "google_search": "search_result",
+    "shopping_search": "search_result",
+    "crawl_start": "crawl_result",
+    "ai_scraper_start": "ai_scraper_result",
+}
+PAGE_FIELDS = {"scrape_markdown": "markdown", "scrape_html": "html"}
+TOOL_NAMES = sorted(set(RESULT_TOOL) | set(RESULT_TOOL.values()) | set(PAGE_FIELDS))
 
 DEFAULT_PROMPT = (
     f"Use shopping_search once for '{QUERY}' in the US, in English, with limit 3. "
@@ -50,31 +60,55 @@ async def inspect_events(events, prompt, folder, *, required=()):
             if args is None:
                 failures.append(f"{name}: unmatched response")
                 continue
-            if name == "search_result":
-                original = pending.get(task_id)
+            # A result must match both the service and the exact outstanding ID.
+            # Preserve the original search arguments for shopping validation.
+            if name in RESULT_TOOL.values():
+                original = (
+                    pending.pop((name, task_id), None) if valid_id(task_id) else None
+                )
                 if (
                     not original
                     or args.get("task_id") != task_id
-                    or args.get("shopping", False) != (original[0] == "shopping_search")
+                    or (
+                        name == "search_result"
+                        and args.get("shopping", False)
+                        != (original[0] == "shopping_search")
+                    )
                 ):
-                    failures.append("search_result: unmatched task")
+                    failures.append(f"{name}: unmatched task")
                     continue
                 name, args = original
             if (
                 status == "pending"
-                and task_id
-                and name in ("shopping_search", "google_search")
+                and not data.get("error")
+                and valid_id(task_id)
+                and name in RESULT_TOOL
             ):
-                pending[task_id] = (name, args)
+                pending[(RESULT_TOOL[name], task_id)] = (name, args)
                 continue
             if status != "success" or data.get("error"):
-                failures.append(f"{name}: {status or 'invalid status'}")
+                failures.append(f"{response.name}: {status or 'invalid status'}")
                 continue
 
-            if name == "scrape_markdown":
-                usable = bool((data.get("markdown") or "").strip()) and data.get(
-                    "url"
-                ) == args.get("url")
+            if name in PAGE_FIELDS:
+                body = data.get(PAGE_FIELDS[name])
+                usable = (
+                    isinstance(body, str)
+                    and body.strip()
+                    and http_link(data.get("url"))
+                    and data["url"] == args.get("url")
+                )
+            elif name == "crawl_start":
+                usable = any(
+                    http_link(page.get("url"))
+                    and isinstance(page.get("markdown"), str)
+                    and page["markdown"].strip()
+                    for page in data.get("pages") or []
+                    if isinstance(page, dict)
+                )
+            elif name == "ai_scraper_start":
+                text = data.get("answer")
+                usable = valid_id(task_id) and isinstance(text, str) and text.strip()
             elif name in ("shopping_search", "google_search"):
                 rows = data.get("results") or []
                 usable = any(
@@ -98,8 +132,6 @@ async def inspect_events(events, prompt, folder, *, required=()):
                     detail = "need two distinct listings with prices and links"
                 failures.append(f"{name}: {detail}")
                 continue
-            if response.name == "search_result":
-                del pending[task_id]
             completed.add(name)
             if name == "shopping_search" and (
                 args.get("query", "").strip().casefold() == QUERY.casefold()
@@ -113,7 +145,7 @@ async def inspect_events(events, prompt, folder, *, required=()):
                 p.text or "" for p in event.content.parts or [] if not p.thought
             )
     failures.extend(f"{name}: missing response" for name, _ in calls)
-    failures.extend(f"{name}: pending {job}" for job, (name, _) in pending.items())
+    failures.extend(f"{name}: pending {job}" for (_, job), (name, _) in pending.items())
     failures.extend(f"{name}: not called" for name in sorted(set(required) - attempted))
     if failures:
         raise ValueError("Incomplete run: " + "; ".join(failures))
@@ -150,7 +182,8 @@ async def main(prompt: str, folder: Path | None = None, *, required=()) -> None:
             user_id=session.user_id,
             session_id=session.id,
             new_message=message,
-            run_config=RunConfig(max_llm_calls=5),
+            # Allow one turn per requested tool plus a final answer.
+            run_config=RunConfig(max_llm_calls=max(5, len(set(required)) + 1)),
         )
         async with aclosing(events):
             await inspect_events(events, prompt, folder, required=required)
@@ -161,7 +194,7 @@ def cli():
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument(
         "--require-tool",
-        choices=("shopping_search", "google_search", "scrape_markdown"),
+        choices=TOOL_NAMES,
         action="append",
         default=[],
         help="Require successful evidence from this tool. Repeat for several tools.",

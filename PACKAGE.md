@@ -47,7 +47,9 @@ If the status is `pending`, call `search_result().run_async` with
 `tool_context=None` to check the same task. For an error, check product
 access and keep any returned task ID.
 
-## Register tools with an agent
+## Register tools with your own agent
+
+Choose the tools your application needs. This example adds three search tools.
 
 ```python
 from google.adk.agents import Agent
@@ -83,7 +85,14 @@ listings with USD prices and links. Check unverified capacities and
 variants with sellers. If a task is pending, repeat the same command
 with the same directory. For a new search, use a new directory.
 
-## Run the shopping agent
+## Run the built-in agent
+
+All nine tools are available to the built-in agent. It can search the web
+and Google Shopping, check search tasks, read Markdown or HTML, start and
+check a site crawl, and start and check ChatGPT tasks through AI Scraper.
+Request only the services you need. Use public prompts and include the
+exact authorized page or crawl URL in your message. Tool results go to
+your model provider.
 
 The following example uses the OpenAI API and Scrapeless Google Search.
 Keep your Scrapeless key and set your own OpenAI key. Both services may
@@ -99,3 +108,15 @@ python -m scrapeless_google_adk.run_agent --output-dir outputs/agent
 Look for `shopping_search: success` and inspect `outputs/agent/report.md`.
 Use a new directory on each run. If you omit `ADK_MODEL`, the agent uses
 Gemini and requires `GOOGLE_API_KEY`.
+
+To read one page instead, pass a question and require the HTML tool.
+
+```bash
+python -m scrapeless_google_adk.run_agent --require-tool scrape_html \
+  "Read https://example.net/ as HTML and report the page title."
+```
+
+The command fails if a required tool is skipped or a result is unusable.
+For pending tasks, the agent checks the original task ID. Save any ID
+that remains pending and check it with the matching result tool before
+submitting a new request.

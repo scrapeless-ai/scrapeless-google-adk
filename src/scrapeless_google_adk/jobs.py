@@ -4,7 +4,7 @@ from google.adk.tools import FunctionTool
 from scrapeless import ScrapelessError
 from scrapeless.types import AIScraperTaskRequest
 
-from ._common import client, error, request_error, valid_id, valid_url
+from ._common import client, error, query_task, request_error, valid_id, valid_url
 
 
 def crawl_start(*, api_key: str | None = None) -> FunctionTool:
@@ -49,7 +49,7 @@ def crawl_result(*, api_key: str | None = None) -> FunctionTool:
         if not valid_id(task_id):
             return error("Invalid crawl task ID.")
         try:
-            job = await asyncio.to_thread(service.check_crawl_status, task_id)
+            job = await query_task(service.check_crawl_status, task_id)
         except ScrapelessError as exc:
             return request_error(exc, task_id)
         if job.success is False or job.error:
@@ -152,7 +152,7 @@ def ai_scraper_result(*, api_key: str | None = None) -> FunctionTool:
             return error("Invalid AI Scraper task ID.")
         try:
             return _ai_response(
-                await asyncio.to_thread(service.get_task_result, task_id), task_id
+                await query_task(service.get_task_result, task_id), task_id
             )
         except ScrapelessError as exc:
             return request_error(exc, task_id)
