@@ -304,8 +304,7 @@ The tests use fixtures and require no credentials. The scripts in `examples/` ma
 
 [MIT](LICENSE) · Copyright (c) 2026 Scrapeless
 
-## Related projects and support
+## Resources
 
-- [Google Search API endpoints](https://docs.scrapeless.com/en/docs/scraping-api/google-search/endpoints/?utm_source=github&utm_medium=referral&utm_campaign=scrapeless-google-adk&utm_content=repository-readme) explains the search modes and response fields.
-- [Google ADK function tools](https://adk.dev/tools-custom/function-tools/) explains how agents call Python functions.
-- For integration bugs, open an issue in this repository with the command, package versions and sanitized error. For account help, contact support in the Scrapeless dashboard.
+- [Google ADK Documentation](https://adk.dev/)
+- [Scrapeless Documentation](https://docs.scrapeless.com/?utm_source=github&utm_medium=referral&utm_campaign=scrapeless-google-adk&utm_content=repository-readme)
