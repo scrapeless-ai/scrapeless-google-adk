@@ -4,7 +4,7 @@
 
 # Scrapeless for Google ADK
 
-Give a Python agent native Google ADK tools for web search, shopping comparisons, page retrieval, site crawls and AI answers.
+Give a Python agent native Google ADK tools for Google Trends, search, shopping, Amazon, TikTok, web pages, remote browsers, site crawls and AI answers.
 
 **[$5 free credits · No credit card required → Sign up](https://app.scrapeless.com/passport/register?utm_source=github&utm_medium=referral&utm_campaign=scrapeless-google-adk&utm_content=repository-readme)**
 
@@ -30,6 +30,14 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade scrapeless-google-adk
 ```
+
+For the expanded tools in this branch, install from the repository root instead. The public package has a smaller tool set.
+
+```bash
+python -m pip install -e '.[models,browser,webhooks]'
+```
+
+See [expanded tool setup and service limits](docs/expanded-tools.md) for the Google Trends example, browser sessions and account permissions.
 
 ## Quick start
 
@@ -72,9 +80,9 @@ Read `page.json` for the excerpt and separate title and price matches. A matchin
 
 ## Add tools to an agent
 
-The [built-in agent](src/scrapeless_google_adk/research_agent.py) registers all nine [Scrapeless tools](#tool-reference). It can search the web and Google Shopping, read Markdown or HTML, crawl sites and submit prompts to ChatGPT through AI Scraper. The model selects tools for each request. Enable the products you plan to use. For single pages and crawl starting points, provide the exact authorized URL in your message. The built-in agent checks it against your message before calling the tool.
+The [built-in agent](src/scrapeless_google_adk/research_agent.py) registers 21 [tools](#tool-reference) by default. A separate account tool appears when the host enables specific operations. The model selects tools for each request. Enable the products you plan to use. For single pages and crawl starting points, provide the exact authorized URL in your message. The built-in agent checks it against your message before calling the tool.
 
-To register the same nine tools on your own agent, set `SCRAPELESS_API_KEY` and use the example below. Each constructor returns an ADK `FunctionTool`. The snippet defines the agent without making a request. The built-in agent also checks URLs, screens shopping results and polls pending jobs.
+To register a smaller set of nine tools on your own agent, set `SCRAPELESS_API_KEY` and use the example below. Each constructor returns an ADK `FunctionTool`. The snippet defines the agent without making a request. The built-in agent also checks URLs, screens shopping results and polls pending jobs.
 
 ```python
 from google.adk.agents import Agent
@@ -129,7 +137,7 @@ From a repository checkout, you can also open an interactive session with `adk r
 
 ### Choose a model
 
-Keep the tool-capable model already configured in your ADK application. The example runner defaults to direct Gemini. For another provider, install the optional LiteLLM adapter with `python -m pip install --upgrade 'scrapeless-google-adk[models]'`. Choose one row and replace `MODEL_ID` with a tool-capable model available to your account.
+Keep the tool-capable model already configured in your ADK application. The example runner defaults to direct Gemini. For another provider, install the optional LiteLLM adapter with `python -m pip install -e '.[models]'`. Choose one row and replace `MODEL_ID` with a tool-capable model available to your account.
 
 | Route | ADK_MODEL | Additional key |
 | --- | --- | --- |
@@ -141,7 +149,7 @@ Keep the tool-capable model already configured in your ADK application. The exam
 For example, to use OpenAI, set these variables in place of the Gemini key. The selected provider receives the conversation and tool results and may charge for model use.
 
 ```bash
-python -m pip install --upgrade 'scrapeless-google-adk[models]'
+python -m pip install -e '.[models]'
 export ADK_MODEL="openai/gpt-4.1-mini"
 export OPENAI_API_KEY="YOUR_OPENAI_API_KEY"
 python -m scrapeless_google_adk.run_agent
@@ -149,14 +157,14 @@ python -m scrapeless_google_adk.run_agent
 
 ### Request specific tools
 
-For a custom question, repeat `--require-tool` for each mandatory tool. The runner accepts all nine registered names. It exits with an error if a required tool is skipped, a call fails, a task stays pending, or the results lack usable evidence. For example, to check one authorized page with Crawl, run the following command.
+For a custom question, repeat `--require-tool` for each mandatory tool. The runner accepts the enabled tool names. It exits with an error if a required tool is skipped, a call fails, a task stays pending, or the results lack usable evidence. For example, to check one authorized page with Crawl, run the following command.
 
 ```bash
 python -m scrapeless_google_adk.run_agent --require-tool crawl_start --require-tool crawl_result \
   "Crawl https://example.com/ with limit 1. Check the task and summarize the page."
 ```
 
-The runner matches each result to its original task ID and service in the same run. For a pending crawl or AI Scraper job, the agent can check the same ID up to twelve more times, five seconds apart. If it stays pending, keep the printed ID and use the corresponding Python result tool. Rerunning the original prompt may start a new job. Only require a result tool if you expect a separate lookup. AI Scraper and searches can return results immediately.
+The runner matches each result to its original task ID and service in the same run. For a pending crawl, batch, source or AI Scraper job, the agent can check the same ID up to twelve more times, five seconds apart. If it stays pending, keep the printed ID and use the corresponding Python result tool. Rerunning the original prompt may start a new job. Only require a result tool if you expect a separate lookup. AI Scraper and searches can return results immediately.
 
 To combine shopping and page retrieval, use both tool names.
 
@@ -186,7 +194,7 @@ The default agent must return the requested shopping search or its matching cont
 
 - Constructors accept `api_key=` or read `SCRAPELESS_API_KEY`, then `SCRAPELESS_KEY`. Keep credentials out of prompts and version control. The SDK also supports a local `.env` file. See [.env.example](.env.example).
 - For compatibility, `.[openrouter]` installs the same dependencies as `.[models]`. With the OpenRouter route, the conversation and tool responses pass through OpenRouter.
-- Searches, URL requests and AI prompts go to Scrapeless. Calls can consume credits. Use public test data and authorized pages. The example prints tool arguments and results. Ask for AI Scraper explicitly to send a public prompt to ChatGPT. Apply your own URL allowlist when accepting untrusted input.
+- Searches, URL requests and AI prompts go to Scrapeless. Calls can consume credits. Use public test data and authorized pages. The example prints tool arguments and results. Ask for AI Scraper explicitly to send a public prompt to the selected engine. Apply your own URL allowlist when accepting untrusted input.
 
 ## Tool reference
 
@@ -197,8 +205,16 @@ Each tool returns a Python dictionary with `status` set to `success`, `pending` 
 | Scraping API | `web_search()` or `google_search()`, `shopping_search()` | Pass `query`, country `gl` (us), language `hl` (en) and `limit` (1-10). Read `results`. Shopping rows may include `price`, `source`, `rating` and `link`. |
 | Scraping API | `search_result()` | Resume with `task_id`, the original `shopping` flag and desired `limit`. |
 | Crawl | `crawl_start()`, `crawl_result()` | Start with `url` and `limit` (1-10). Check by `task_id`. Inspect `completed`, `total` and usable `pages`, each with up to 3,000 Markdown characters. |
-| Web Unlocker | `scrape_markdown()`, `scrape_html()` | Supply `url` and optional `max_chars` (default 8,000, maximum 50,000). Inspect `markdown` or `html`, `url` and `truncated`. HTML requests skip JavaScript rendering. |
-| AI Scraper | `ai_scraper_start()`, `ai_scraper_result()` | Send a public `prompt` to ChatGPT and check by `task_id`. Read `answer` and `truncated`. An answer is generated text, not a verified source. |
+| Web Unlocker | `scrape_markdown()`, `scrape_html()` | Supply `url` and optional `max_chars` (default 8,000, maximum 50,000). Inspect `markdown` or `html`, `url` and `truncated`. HTML requests skip JavaScript rendering by default. |
+| AI Scraper | `ai_scraper_start()`, `ai_scraper_result()` | Choose an `engine` (default `chatgpt`), send a public `prompt` and check by `task_id`. Read `answer` and `truncated`. An answer is generated text, not a verified source. |
+| Search and trends | `google_vertical()`, `google_trends()` | Choose a search mode or Trends data type. Inspect `data` and `truncated`. |
+| Marketplaces | `amazon_scrape()`, `tiktok_scrape()` | Choose an operation and supply a public identifier, URL or query. |
+| Source jobs | `source_result()` | Resume Trends, vertical, Amazon and TikTok jobs with the original ID and limit. |
+| Crawl | `scrape_start()`, `scrape_result()`, `crawl_cancel()` | Read one URL or a batch. Preserve the batch flag. Cancellation applies to a site crawl only. |
+| Web Unlocker | `scrape_screenshot()`, `google_page()` | Save a PNG locally or request Google specialist page text where available. |
+| Agent Browser | `browser_session()` | Open a remote browser, navigate, read and close it. Requires the browser extra. |
+| Proxy | `proxy_config()` | Validate a host-configured channel locally. No connection is made by this check. |
+| Optional account access | `account_action()` | Allow individual profile, session, actor and storage operations. Disabled by default. |
 
 `web_search()` is an alias of `google_search()`. Both register as `google_search`. Choose one.
 

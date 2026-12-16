@@ -78,9 +78,11 @@ async def query_task(fetch, task_id: str):
 def request_error(exc: ScrapelessError, task_id: str | None = None) -> dict:
     # SDK exceptions can contain request details. Keep them out of model input.
     message = str(exc).lower()
+    if re.search(r"(?:^|status |http )503\b", message):
+        return error("Scrapeless service unavailable (HTTP 503).", task_id)
     if "timeout" in message or "timed out" in message:
         return error("Scrapeless request timed out.", task_id)
-    if "401" in message or "403" in message or "api key" in message:
+    if re.search(r"(?:^|status |http )40[13]\b", message) or "api key" in message:
         return error("Check the Scrapeless API key and product access.", task_id)
     return error(
         "Scrapeless request failed. Check access, quota and connectivity.", task_id

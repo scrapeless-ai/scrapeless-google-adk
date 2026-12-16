@@ -10,17 +10,32 @@ from google.adk.agents.run_config import RunConfig
 from google.adk.runners import InMemoryRunner
 from google.genai import types
 
+from . import TOOL_NAMES as REGISTERED
 from ._common import valid_id
 from .listings import QUERY, export_search, http_link, save, write_report
 
 RESULT_TOOL = {
+    "scrape_start": "scrape_result",
+    **{
+        name: "source_result"
+        for name in (
+            "google_trends",
+            "google_vertical",
+            "amazon_scrape",
+            "tiktok_scrape",
+        )
+    },
     "google_search": "search_result",
     "shopping_search": "search_result",
     "crawl_start": "crawl_result",
     "ai_scraper_start": "ai_scraper_result",
 }
-PAGE_FIELDS = {"scrape_markdown": "markdown", "scrape_html": "html"}
-TOOL_NAMES = sorted(set(RESULT_TOOL) | set(RESULT_TOOL.values()) | set(PAGE_FIELDS))
+PAGE_FIELDS = {
+    "google_page": "markdown",
+    "scrape_markdown": "markdown",
+    "scrape_html": "html",
+}
+TOOL_NAMES = REGISTERED
 
 DEFAULT_PROMPT = (
     f"Use shopping_search once for '{QUERY}' in the US, in English, with limit 3. "
@@ -45,7 +60,16 @@ async def inspect_events(events, prompt, folder, *, required=()):
         for call in event.get_function_calls():
             attempted.add(call.name)
             calls[(call.name, call.id)] = call.args or {}
-            print(f"Calling {call.name} with {call.args}", flush=True)
+            if call.name in (
+                "account_action",
+                "browser_session",
+                "scrape_html",
+                "scrape_markdown",
+                "ai_scraper_start",
+            ):
+                print(f"Calling {call.name}", flush=True)
+            else:
+                print(f"Calling {call.name} with {call.args}", flush=True)
         for response in event.get_function_responses():
             data = response.response or {}
             name = response.name
@@ -69,6 +93,11 @@ async def inspect_events(events, prompt, folder, *, required=()):
                 if (
                     not original
                     or args.get("task_id") != task_id
+                    or (
+                        name == "scrape_result"
+                        and args.get("batch", False)
+                        != (len(original[1].get("urls", [])) > 1)
+                    )
                     or (
                         name == "search_result"
                         and args.get("shopping", False)
@@ -98,11 +127,36 @@ async def inspect_events(events, prompt, folder, *, required=()):
                     and http_link(data.get("url"))
                     and data["url"] == args.get("url")
                 )
-            elif name == "crawl_start":
+            elif name == "scrape_screenshot":
+                usable = (
+                    data.get("url") == args.get("url")
+                    and data.get("artifact")
+                    and data.get("bytes", 0) > 0
+                )
+            elif name == "browser_session":
+                usable = (
+                    (args.get("action") and data.get("action") == args.get("action"))
+                    or data.get("data")
+                    or data.get("artifact")
+                )
+            elif name == "crawl_cancel":
+                usable = data.get("cancelled") and task_id == args.get("task_id")
+            elif name == "proxy_config":
+                usable = data.get("configured") is True
+            elif name == "account_action":
+                usable = (
+                    data.get("operation") == args.get("operation") and "data" in data
+                )
+            elif RESULT_TOOL.get(name) == "source_result":
+                usable = bool(data.get("data"))
+            elif name in ("crawl_start", "scrape_start"):
                 usable = any(
                     http_link(page.get("url"))
-                    and isinstance(page.get("markdown"), str)
-                    and page["markdown"].strip()
+                    and any(
+                        (isinstance(page.get(k), str) and page[k].strip())
+                        or (k == "links" and isinstance(page.get(k), list) and page[k])
+                        for k in (args.get("formats") or ["markdown"])
+                    )
                     for page in data.get("pages") or []
                     if isinstance(page, dict)
                 )
@@ -165,6 +219,10 @@ async def inspect_events(events, prompt, folder, *, required=()):
 async def main(prompt: str, folder: Path | None = None, *, required=()) -> None:
     from .research_agent import root_agent
 
+    if set(required) - {tool.name for tool in root_agent.tools}:
+        raise ValueError(
+            "A required tool is disabled. Check configured account operations."
+        )
     if prompt == DEFAULT_PROMPT:
         folder = folder or Path("outputs") / datetime.now(UTC).strftime(
             "agent-%Y%m%dT%H%M%S%fZ"
@@ -183,10 +241,17 @@ async def main(prompt: str, folder: Path | None = None, *, required=()) -> None:
             session_id=session.id,
             new_message=message,
             # Allow one turn per requested tool plus a final answer.
-            run_config=RunConfig(max_llm_calls=max(5, len(set(required)) + 1)),
+            run_config=RunConfig(max_llm_calls=max(12, len(set(required)) + 1)),
         )
-        async with aclosing(events):
-            await inspect_events(events, prompt, folder, required=required)
+        try:
+            async with aclosing(events):
+                await inspect_events(events, prompt, folder, required=required)
+        finally:
+            for tool in root_agent.tools:
+                if tool.name == "browser_session":
+                    await tool.close_session(
+                        session.app_name, session.user_id, session.id
+                    )
 
 
 def cli():

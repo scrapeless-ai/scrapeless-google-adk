@@ -52,6 +52,34 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
             events(turns, note), run_agent.DEFAULT_PROMPT, self.folder
         )
 
+    async def test_source_and_batch_result_matching(self):
+        pending = {"status": "pending", "task_id": "id"}
+        done = {"status": "success", "task_id": "id"}
+        urls = ["https://example.com/", "https://example.org/"]
+        turns = [
+            ("google_trends", {"query": "tea"}, pending),
+            (
+                "source_result",
+                {"task_id": "id"},
+                {**done, "data": {"interest_over_time": [7]}},
+            ),
+            ("scrape_start", {"urls": urls}, {**pending, "batch": True}),
+            (
+                "scrape_result",
+                {"task_id": "id", "batch": True},
+                {**done, "pages": [{"url": urls[0], "markdown": "ok"}]},
+            ),
+        ]
+        await run_agent.inspect_events(events(turns, "done"), "run", None)
+        for index, args in (
+            (1, {"task_id": "other"}),
+            (3, {"task_id": "id", "batch": False}),
+        ):
+            invalid = turns.copy()
+            invalid[index] = (turns[index][0], args, turns[index][2])
+            with self.assertRaisesRegex(ValueError, "unmatched task"):
+                await run_agent.inspect_events(events(invalid, "done"), "run", None)
+
     async def test_failed_page_must_not_be_masked_by_shopping(self):
         url = "https://example.org/"
         for response in (
@@ -221,12 +249,14 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
             )
 
     @patch.dict("os.environ", {"SCRAPELESS_API_KEY": "fixture"}, clear=True)
-    async def test_all_registered_tools_complete_in_one_turn(self):
+    async def test_original_tools_complete_in_one_turn(self):
         from scrapeless_google_adk.research_agent import root_agent
 
         names = [tool.name for tool in root_agent.tools]
-        self.assertEqual(len(names), 9)
-        self.assertEqual(sorted(names), run_agent.TOOL_NAMES)
+        self.assertEqual(
+            sorted(names), sorted(set(run_agent.TOOL_NAMES) - {"account_action"})
+        )
+        self.assertEqual(len(names), len(set(names)))
         page = {"url": "https://example.org/"}
         job = {"task_id": "job"}
         pending = {**job, "status": "pending"}
@@ -244,7 +274,7 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
             ("crawl_result", job, {**done, "pages": [{**page, "markdown": "Hi"}]}),
         ]
         await run_agent.inspect_events(
-            events(turns, "done"), "custom", None, required=names
+            events(turns, "done"), "custom", None, required={t[0] for t in turns}
         )
 
     async def test_ai_immediate_answer_or_skipped_lookup(self):

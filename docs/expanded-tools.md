@@ -1,0 +1,123 @@
+# Expanded tools for Google ADK
+
+Install the checkout with `python -m pip install -e '.[models,browser,webhooks]'`.
+Set `SCRAPELESS_API_KEY` in the process that runs ADK. Direct tool calls use Scrapeless credits.
+An agent also needs credentials for a model that supports tool calling.
+
+## Check a trend without a model
+
+```python
+import asyncio
+import scrapeless_google_adk as sc
+
+async def check():
+    response = await sc.google_trends().run_async(
+        args={"query": "travel backpack", "geo": "US", "limit": 12},
+        tool_context=None,
+    )
+    lookup = sc.source_result()
+    for _ in range(12):
+        if response["status"] != "pending":
+            break
+        await asyncio.sleep(5)
+        response = await lookup.run_async(
+            args={"task_id": response["task_id"], "limit": response["limit"]},
+            tool_context=None,
+        )
+    print(response)
+
+asyncio.run(check())
+```
+
+Inspect `data.interest_over_time` and `truncated`. A sample limited to 12 entries
+may cover only part of the period. Keep the task ID if the last response is
+pending. Starting another request can incur another charge.
+
+| Tool | How to choose the request |
+| --- | --- |
+| `google_trends` | Set `data_type` to `interest_over_time`, `interest_by_subregion`, `compared_breakdown_by_region`, `related_queries`, `autocomplete` or `trending_now`. For comparison, use a comma-separated query. For current trends, supply `geo` and `hours`. The service rejected `related_topics` during testing. |
+| `google_vertical` | Supply a query and choose `images`, `local`, `videos`, `web`, `jobs`, `news` or `short_videos` for `mode`. Use `google_search` for ordinary organic results and `shopping_search` for listings. |
+| `amazon_scrape` | For `product` or `seller`, supply `url`. For `keywords` or `rufus`, supply `keywords` and an optional marketplace suffix in `domain`. |
+| `tiktok_scrape` | Use `user_detail` with a username, `user_work` with a public `sec_uid`, or `shop_page` with a product ID and matching `region`. Pass the value in `identifier`. |
+
+All four tools above use `source_result` for pending requests. Ordinary and shopping searches use `search_result`.
+
+## Pages and crawls
+
+Use authorized public URLs. The built-in agent checks URLs against the current user message.
+Applications accepting untrusted users should also enforce their own destination and redirect policies.
+
+- `scrape_start` accepts one to ten entries in `urls`. Resume with `scrape_result` using the returned `task_id` and `batch` flag.
+- `crawl_start` accepts a starting URL, a limit of one to ten pages, `max_depth`, `include_paths` and `exclude_paths`. Poll `crawl_result`. The runner only accepts a cancellation command of the form `crawl_cancel TASK_ID`.
+- Both paths support `formats` such as `markdown`, `html`, `rawHtml`, `links`, `screenshot` and `screenshot@fullPage`. Optional settings include `only_main_content`, `wait_ms` and `browser_country`.
+- For Web Unlocker, choose `scrape_markdown`, `scrape_html` or `scrape_screenshot`. Text tools accept `js_render`, `country`, `redirect` and non-sensitive `headers_json`. The agent allows GET. Direct callers can select POST.
+- `google_page` reads a supplied Google Maps, Hotels, Flights or Scholar URL through Web Unlocker. It returns page text where available. Only Hotels returned usable text in testing. It provides no structured maps, hotel, fare or paper data.
+
+## AI Scraper and notifications
+
+Pass a public `prompt` and an `engine` to `ai_scraper_start`. Choose `chatgpt` (default),
+`perplexity`, `gemini`, `copilot`, `google_ai_mode`, `google_ai_overview`, `grok`,
+`alexa`, `bing_ai_mode` or `meta_ai`. Your ADK model is configured separately.
+
+Specify a two-letter `country`. ChatGPT and Perplexity support `web_search`.
+ChatGPT, Gemini and both Google engines accept `shopping`. Both Google engines
+also accept `location`. Copilot and Grok accept engine-specific `mode` values.
+Call `ai_scraper_result` for a pending task. Treat generated text as unverified.
+
+To receive notifications, configure a trusted HTTPS endpoint with
+`SCRAPELESS_WEBHOOK_URL` or pass `webhook_url` to the constructor.
+In your receiving application, use
+`scrapeless_google_adk.platform.verify_webhook(raw_body, headers, signing_secret)`
+with the original request bytes. Reject verification errors and deduplicate
+deliveries by message ID. The application hosts the endpoint and holds the secret.
+
+## Browser and proxy
+
+Install the browser extra. Call the same `browser_session` tool in sequence.
+Start with `open`, then `goto` with a user-supplied URL. Use `text`, `html`,
+`snapshot`, `screenshot`, `scroll`, `wait`, `wait_for`, `back` or `forward`.
+Always call `close` in a cleanup block. Use one tool instance per direct caller
+when passing `tool_context=None`. ADK sessions use separate connections.
+
+The built-in agent requires `SCRAPELESS_BROWSER_INTERACTIONS=1` for `click`,
+`fill` and `press`. To opt into recording for dashboard replay, enable
+`SCRAPELESS_RECORDING=1` and request `record=true` at open. Supply approved
+profile IDs in `SCRAPELESS_PROFILE_IDS` as a comma-separated list.
+The `live` action saves the private viewing URL locally. Protect recordings,
+artifacts and profile access. Remove files when finished. The artifact directory
+defaults to `outputs/artifacts` and accepts an override via `SCRAPELESS_ARTIFACT_DIR`.
+
+Use the dashboard gateway, username and password for each channel as shown
+in [.env.example](../.env.example). The host must export the variables.
+`proxy_config` checks configuration only. To use a proxy, pass `proxy_type`
+at browser open or use `scrapeless_google_adk.platform.proxy_url` in trusted
+application code. Channels are `residential`, `isp`, `datacenter` and `ipv6`.
+Residential overrides include `country`, `state`, `city`, `minutes` and `session_id`.
+Keep connection strings out of prompts and logs.
+
+## Optional account operations
+
+The built-in agent registers 21 tools by default. Enable the remaining tool with
+`SCRAPELESS_ACCOUNT_ACTIONS=profile.list,session.list`, for example. An explicit
+agent command can be `profile.list {"page_size": 5}`. Direct callers use
+`sc.account_action(allowed=["profile.list"])` and pass `operation` and
+`parameters_json` to the tool. Limit permissions and data visibility to trusted
+callers. The agent forwards results to its model provider. Writes, removals,
+queue pulls and actor commands can affect account state or spend credits.
+
+Use the group and operation together, such as `dataset.items`. Lists support
+`page` and `page_size` where applicable. Use `id` for the resource ID.
+
+| Group | Operations and additional inputs |
+| --- | --- |
+| session | `list`, `live` (id) |
+| profile | `list`, `get`, `create` (name), `delete` |
+| actor | `run` (input, optional options), `runs`, `status` (run_id), `abort` (run_id), `build`, `build_status` and `abort_build` (build_id) |
+| dataset | `list`, `create` (name), `get`, `rename` (name), `append` (items), `items`, `delete` |
+| kv | `list`, `create` (name), `get`, `rename` (name), `delete`, `keys`, `read` (key), `write` (key, value), `remove` (key), `bulk_write` (items), `bulk_remove` (keys) |
+| object | `list`, `create` (name), `get`, `delete`, `items`, `read` (object_id), `write` (name, text), `remove` (object_id) |
+| queue | `list`, `get` (name, optional id), `create` (name, actor_id, run_id), `update` (name), `delete`, `push` (name, payload, deadline), `pull`, `ack` (message_id) |
+
+Actor and storage list requests returned HTTP 503 during verification. Treat
+those operations as experimental. Only enable them after confirming service
+access in an isolated environment.
