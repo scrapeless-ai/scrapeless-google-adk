@@ -174,6 +174,36 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await tool.confirm_mfa())
             await run(tool, action="close")
 
+    async def test_host_cdp_and_event_privacy(self):
+        cdp = Mock(send=AsyncMock(return_value={}))
+        page = Mock()
+        page.context.new_cdp_session = AsyncMock(return_value=cdp)
+        browser = Browser("fake")
+        browser.page = page
+        self.assertIs(await browser.cdp_session(), cdp)
+        self.assertIs(await browser.cdp_session(), cdp)
+        self.assertEqual(cdp.on.call_count, 3)
+        for listener in cdp.on.call_args_list:
+            listener.args[1](
+                {
+                    "token": "secret",
+                    "message": "secret",
+                    "success": True,
+                    "type": "turnstile",
+                }
+            )
+        self.assertEqual(len(browser.captcha_events), 3)
+        self.assertNotIn("secret", str(browser.captcha_events))
+        result = await browser.act("cdp", "", "", "", "Runtime.evaluate", 0)
+        self.assertEqual(result["status"], "error")
+        cdp.send.assert_not_called()
+        b = sc.browser_session(captcha_config={"apiKey": "secret", "autoSolve": False})
+        self.assertNotIn("secret", str(b._get_declaration()))
+        with self.assertRaises(ValueError):
+            await b.get_cdp_session()
+        with self.assertRaises(ValueError):
+            sc.browser_session(captcha_config={"autoSolve": "yes"})
+
     def test_network_events_do_not_contain_credentials(self):
         inspector = browser_support.Diagnostics(Mock())
         for _ in range(100):

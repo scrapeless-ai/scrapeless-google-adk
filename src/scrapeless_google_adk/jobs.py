@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import json
 import re
 
 from google.adk.tools import FunctionTool
@@ -7,12 +8,24 @@ from scrapeless import ScrapelessError
 from scrapeless.types import AIScraperTaskRequest
 
 from ._common import client, error, query_task, request_error, valid_id, valid_url
-from .pages import save_capture
+from .pages import public_headers, save_capture
 
 FORMATS = {"markdown", "html", "rawHtml", "screenshot", "screenshot@fullPage", "links"}
 
 
-def _options(formats, only_main_content, wait_ms, browser_country):
+def _options(
+    formats,
+    only_main_content,
+    wait_ms,
+    browser_country,
+    timeout_ms,
+    include_tags,
+    exclude_tags,
+    headers_json,
+    session_name,
+    session_ttl,
+    session_recording,
+):
     if (
         not formats
         or not all(f in FORMATS for f in formats)
@@ -20,8 +33,27 @@ def _options(formats, only_main_content, wait_ms, browser_country):
     ):
         raise ValueError("Invalid page formats or wait time.")
     options = {"formats": formats}
-    if only_main_content:
-        options["onlyMainContent"] = True
+    if (
+        type(timeout_ms) is not int
+        or timeout_ms < 0
+        or (timeout_ms and timeout_ms <= wait_ms)
+    ):
+        raise ValueError(
+            "Set a positive page timeout greater than wait_ms or use 0 for the service default."
+        )
+    if timeout_ms:
+        options["timeout"] = timeout_ms
+    for field, tags in (("includeTags", include_tags), ("excludeTags", exclude_tags)):
+        if tags is not None:
+            if not isinstance(tags, list) or any(
+                not isinstance(t, str) or not t.strip() for t in tags
+            ):
+                raise ValueError("Supply a list of non-empty tags.")
+            options[field] = tags
+    headers = public_headers(headers_json)
+    if headers:
+        options["headers"] = headers
+    options["onlyMainContent"] = only_main_content
     if wait_ms:
         options["waitFor"] = wait_ms
     browser = {}
@@ -29,6 +61,16 @@ def _options(formats, only_main_content, wait_ms, browser_country):
         if not re.fullmatch("[A-Z]{2}|ANY", browser_country):
             raise ValueError("Invalid browser country.")
         browser = {"browserOptions": {"proxyCountry": browser_country}}
+    if session_name:
+        if not valid_id(session_name):
+            raise ValueError("Invalid crawl session name.")
+        browser.setdefault("browserOptions", {})["sessionName"] = session_name
+    if session_ttl is not None:
+        if type(session_ttl) is not int or not 60 <= session_ttl <= 900:
+            raise ValueError("Use a session duration of 60 to 900 seconds.")
+        browser.setdefault("browserOptions", {})["sessionTTL"] = session_ttl
+    if session_recording:
+        browser.setdefault("browserOptions", {})["sessionRecording"] = True
     return options, browser
 
 
@@ -91,6 +133,21 @@ def crawl_start(*, api_key: str | None = None) -> FunctionTool:
         only_main_content: bool = False,
         wait_ms: int = 0,
         browser_country: str = "",
+        timeout_ms: int = 0,
+        include_tags: list[str] | None = None,
+        exclude_tags: list[str] | None = None,
+        headers_json: str = "{}",
+        session_name: str = "",
+        session_ttl: int | None = None,
+        session_recording: bool = False,
+        allow_external_links: bool = False,
+        allow_backward_links: bool | None = None,
+        max_discovery_depth: int | None = None,
+        ignore_sitemap: bool | None = None,
+        deduplicate_similar_urls: bool | None = None,
+        ignore_query_parameters: bool | None = None,
+        regex_on_full_url: bool | None = None,
+        delay: int | None = None,
     ) -> dict:
         """Start one crawl of an authorized site (1-10 pages). Save task_id for crawl_result."""
         if not valid_url(url):
@@ -101,7 +158,17 @@ def crawl_start(*, api_key: str | None = None) -> FunctionTool:
             return error("Invalid crawl depth.")
         try:
             options, browser = _options(
-                formats or ["markdown"], only_main_content, wait_ms, browser_country
+                formats or ["markdown"],
+                only_main_content,
+                wait_ms,
+                browser_country,
+                timeout_ms,
+                include_tags,
+                exclude_tags,
+                headers_json,
+                session_name,
+                session_ttl,
+                session_recording,
             )
         except ValueError as exc:
             return error(str(exc))
@@ -110,10 +177,29 @@ def crawl_start(*, api_key: str | None = None) -> FunctionTool:
         body = {
             "url": url,
             "limit": limit,
-            "allowExternalLinks": False,
             "scrapeOptions": options,
             **browser,
         }
+        for key, value in {
+            "allowExternalLinks": allow_external_links,
+            "allowBackwardLinks": allow_backward_links,
+            "ignoreSitemap": ignore_sitemap,
+            "deduplicateSimilarURLs": deduplicate_similar_urls,
+            "ignoreQueryParameters": ignore_query_parameters,
+            "regexOnFullURL": regex_on_full_url,
+        }.items():
+            if value is not None:
+                if type(value) is not bool:
+                    return error("Use true or false for crawl switches.")
+                body[key] = value
+        for key, value in (
+            ("maxDiscoveryDepth", max_discovery_depth),
+            ("delay", delay),
+        ):
+            if value is not None:
+                if type(value) is not int or value < 0:
+                    return error("Use nonnegative discovery depth and delay.")
+                body[key] = value
         if max_depth:
             body["maxDepth"] = max_depth
         if include_paths:
@@ -180,13 +266,30 @@ def scrape_start(*, api_key=None):
         only_main_content: bool = False,
         wait_ms: int = 0,
         browser_country: str = "",
+        timeout_ms: int = 0,
+        include_tags: list[str] | None = None,
+        exclude_tags: list[str] | None = None,
+        headers_json: str = "{}",
+        session_name: str = "",
+        session_ttl: int | None = None,
+        session_recording: bool = False,
     ) -> dict:
         """Start a single page or batch scrape for 1-10 authorized URLs. Pass batch and task_id to scrape_result."""
         if not 1 <= len(urls) <= 10 or not all(valid_url(u) for u in urls):
             return error("Supply 1-10 public URLs.")
         try:
             options, browser = _options(
-                formats or ["markdown"], only_main_content, wait_ms, browser_country
+                formats or ["markdown"],
+                only_main_content,
+                wait_ms,
+                browser_country,
+                timeout_ms,
+                include_tags,
+                exclude_tags,
+                headers_json,
+                session_name,
+                session_ttl,
+                session_recording,
             )
             batch = len(urls) > 1
             path = "/api/v1/crawler/scrape" + ("/batch" if batch else "")
@@ -256,7 +359,15 @@ def crawl_cancel(*, api_key=None):
             r = await asyncio.to_thread(service.cancel_crawl, task_id)
         except ScrapelessError as exc:
             return request_error(exc, task_id)
-        if not isinstance(r, dict) or r.get("success") is not True:
+        if (
+            not isinstance(r, dict)
+            or r.get("error")
+            or r.get("success") is False
+            or not (
+                r.get("status") in ("cancelled", "canceled")
+                or (r.get("status") is None and r.get("success") is True)
+            )
+        ):
             return error("Cancellation not confirmed.", task_id)
         return {"status": "success", "task_id": task_id, "cancelled": True}
 
@@ -277,7 +388,25 @@ ENGINES = {
 }
 
 
-def _ai_response(response: dict, task_id: str | None = None) -> dict:
+def _ai_response(response: dict, task_id: str | None = None, *, save_raw=False) -> dict:
+    result = _ai_summary(response, task_id)
+    if (
+        save_raw
+        and isinstance(response, dict)
+        and (task_id is None or response.get("task_id") in (None, task_id))
+        and result["status"] != "pending"
+    ):
+        try:
+            saved = save_capture(
+                json.dumps(response, ensure_ascii=False).encode(), "json"
+            )
+            result["raw_artifact"] = saved["artifact"]
+        except (OSError, TypeError, ValueError):
+            result["raw_save_error"] = "Could not save the complete AI response."
+    return result
+
+
+def _ai_summary(response: dict, task_id: str | None = None) -> dict:
     if not isinstance(response, dict):
         return error("Invalid AI Scraper response.", task_id)
     if task_id and response.get("task_id") not in (None, task_id):
@@ -329,7 +458,10 @@ def _ai_response(response: dict, task_id: str | None = None) -> dict:
 
 
 def ai_scraper_start(
-    *, api_key: str | None = None, webhook_url: str | None = None
+    *,
+    api_key: str | None = None,
+    webhook_url: str | None = None,
+    save_raw: bool = False,
 ) -> FunctionTool:
     service = client(api_key).ai_scraper
 
@@ -379,14 +511,18 @@ def ai_scraper_start(
             webhook={"url": webhook_url} if webhook_url else None,
         )
         try:
-            return _ai_response(await asyncio.to_thread(service.create_task, request))
+            return _ai_response(
+                await asyncio.to_thread(service.create_task, request), save_raw=save_raw
+            )
         except ScrapelessError as exc:
             return request_error(exc)
 
     return FunctionTool(ai_scraper_start)
 
 
-def ai_scraper_result(*, api_key: str | None = None) -> FunctionTool:
+def ai_scraper_result(
+    *, api_key: str | None = None, save_raw: bool = False
+) -> FunctionTool:
     service = client(api_key).ai_scraper
 
     async def ai_scraper_result(task_id: str) -> dict:
@@ -395,7 +531,9 @@ def ai_scraper_result(*, api_key: str | None = None) -> FunctionTool:
             return error("Invalid AI Scraper task ID.")
         try:
             return _ai_response(
-                await query_task(service.get_task_result, task_id), task_id
+                await query_task(service.get_task_result, task_id),
+                task_id,
+                save_raw=save_raw,
             )
         except ScrapelessError as exc:
             return request_error(exc, task_id)

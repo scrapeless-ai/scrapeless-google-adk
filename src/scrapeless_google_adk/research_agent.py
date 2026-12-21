@@ -17,6 +17,7 @@ def _check_url(tool, args, tool_context):
     if tool.name not in (
         "scrape_markdown",
         "scrape_html",
+        "scrape_plaintext",
         "scrape_screenshot",
         "crawl_start",
         "scrape_start",
@@ -30,6 +31,23 @@ def _check_url(tool, args, tool_context):
     content = tool_context.user_content
     parts = content.parts if content else []
     message = " ".join(p.text or "" for p in parts or [])
+    if args.get("session_recording") and os.getenv("SCRAPELESS_RECORDING") != "1":
+        return error("Enable recording explicitly in the host.")
+    if args.get("instructions_json", "[]") != "[]":
+        try:
+            steps = json.loads(args["instructions_json"])
+            if not isinstance(steps, list):
+                return error("Expected a list of rendering instructions.")
+            if (
+                any(
+                    not isinstance(step, dict) or set(step) - {"wait", "waitFor"}
+                    for step in steps
+                )
+                and os.getenv("SCRAPELESS_BROWSER_INTERACTIONS") != "1"
+            ):
+                return error("Enable browser interactions explicitly in the host.")
+        except (ValueError, TypeError):
+            return error("Invalid rendering instructions.")
     if tool.name == "account_action":
         # Bind every account action and its parameters to the user's complete command.
         command = message.strip().split(maxsplit=1)
@@ -45,6 +63,12 @@ def _check_url(tool, args, tool_context):
         except (ValueError, TypeError):
             return error("Use the operation name followed by a JSON object.")
         return None
+    if (
+        tool.name == "crawl_start"
+        and args.get("allow_external_links")
+        and os.getenv("SCRAPELESS_EXTERNAL_LINKS") != "1"
+    ):
+        return error("The host must enable external links first.")
     if tool.name == "crawl_cancel":
         command = re.fullmatch(
             r"(?:crawl_cancel|cancel(?: crawl)?|\u53d6\u6d88)\s+([a-zA-Z0-9_-]+)",
@@ -159,10 +183,21 @@ def make_tools():
                         extension_files=mapping("SCRAPELESS_EXTENSION_FILES"),
                     )
                 )
+        elif name in (
+            "scrape_plaintext",
+            "scrape_markdown",
+            "scrape_html",
+            "scrape_screenshot",
+        ):
+            tools.append(
+                getattr(sc, name)(scripts=mapping("SCRAPELESS_RENDER_SCRIPTS"))
+            )
         elif name == "browser_session":
             tools.append(
                 sc.browser_session(
                     fingerprints=mapping("SCRAPELESS_FINGERPRINTS"),
+                    monitor_captcha=os.getenv("SCRAPELESS_CAPTCHA_EVENTS") == "1",
+                    captcha_config=mapping("SCRAPELESS_CAPTCHA_CONFIG") or None,
                     allowed_extensions=[
                         i.strip()
                         for i in os.getenv("SCRAPELESS_EXTENSION_IDS", "").split(",")
@@ -175,7 +210,14 @@ def make_tools():
         elif name == "ai_scraper_start":
             tools.append(
                 sc.ai_scraper_start(
-                    webhook_url=os.getenv("SCRAPELESS_WEBHOOK_URL") or None
+                    webhook_url=os.getenv("SCRAPELESS_WEBHOOK_URL") or None,
+                    save_raw=os.getenv("SCRAPELESS_SAVE_AI_RAW") == "1",
+                )
+            )
+        elif name == "ai_scraper_result":
+            tools.append(
+                sc.ai_scraper_result(
+                    save_raw=os.getenv("SCRAPELESS_SAVE_AI_RAW") == "1"
                 )
             )
         else:

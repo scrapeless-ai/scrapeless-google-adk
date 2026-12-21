@@ -34,6 +34,7 @@ PAGE_FIELDS = {
     "google_page": "markdown",
     "scrape_markdown": "markdown",
     "scrape_html": "html",
+    "scrape_plaintext": "plaintext",
 }
 TOOL_NAMES = REGISTERED
 

@@ -24,6 +24,184 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
             patch.dict(os.environ, {"SCRAPELESS_API_KEY": "test-key"}, clear=True)
         )
 
+    @patch("scrapeless_google_adk.search.client")
+    @patch("scrapeless_google_adk.sources.client")
+    async def test_expanded_search_controls(self, sources_client, search_client):
+        for ctor, extra, factory in (
+            (sc.google_search, {}, search_client),
+            (sc.shopping_search, {}, search_client),
+            (sc.google_vertical, {"mode": "news"}, sources_client),
+        ):
+            submit = factory.return_value.scraping.create_task
+            submit.reset_mock()
+            submit.return_value = {
+                "status": 200,
+                "data": {
+                    "organic_results": [],
+                    "shopping_results": [],
+                    "news_results": [],
+                },
+            }
+            rejected = await call(
+                ctor(), query="x", uule="encoded", location="Austin", **extra
+            )
+            self.assertEqual(rejected["status"], "error")
+            submit.assert_not_called()
+            await call(ctor(), query="x", uule="encoded", tbs="qdr:w", **extra)
+            self.assertEqual(submit.call_args.args[0].input["uule"], "encoded")
+            self.assertEqual(submit.call_args.args[0].input["tbs"], "qdr:w")
+        await call(
+            sc.amazon_scrape(),
+            operation="keywords",
+            keywords="bag",
+            department="fashion-luggage",
+        )
+        self.assertEqual(
+            submit.call_args.args[0].input["department"], "fashion-luggage"
+        )
+        await call(
+            sc.tiktok_scrape(),
+            operation="user_work",
+            identifier="public",
+            cursor="0",
+            count=3,
+        )
+        self.assertEqual(
+            submit.call_args.args[0].input,
+            {"sec_uid": "public", "cursor": "0", "count": 3},
+        )
+        self.assertEqual(
+            (
+                await call(
+                    sc.tiktok_scrape(), operation="user_detail", identifier="x", count=3
+                )
+            )["status"],
+            "error",
+        )
+
+    @patch("scrapeless_google_adk.jobs.client")
+    async def test_complete_ai_result_is_private_and_opt_in(self, factory):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        os.environ["SCRAPELESS_ARTIFACT_DIR"] = str(directory)
+        raw = {
+            "status": "success",
+            "task_result": {
+                "result_text": "a" * 8300,
+                "extra": "private",
+                "products": list(range(10)),
+            },
+        }
+        factory.return_value.ai_scraper.get_task_result.return_value = raw
+        summary = await call(sc.ai_scraper_result(), task_id="id")
+        self.assertNotIn("raw_artifact", summary)
+        self.assertEqual(list(directory.iterdir()), [])
+        res = await call(sc.ai_scraper_result(save_raw=True), task_id="id")
+        path = directory / res.pop("raw_artifact")
+        self.assertEqual(summary, res)
+        self.assertEqual(json.loads(path.read_text()), raw)
+        self.assertNotIn("private", str(res))
+        self.assertEqual(path.stat().st_mode & 0o077, 0)
+        self.assertNotIn(
+            "save_raw", str(sc.ai_scraper_result(save_raw=True)._get_declaration())
+        )
+
+    @patch("scrapeless_google_adk.jobs.client")
+    async def test_crawl_options_and_real_cancel_shape(self, factory):
+        crawl = factory.return_value.scraping_crawl.crawl
+        crawl.request.return_value = {"success": True, "id": "test"}
+        tool = sc.crawl_start()
+        common = {
+            "url": "https://example.org/",
+            "timeout_ms": 20000,
+            "headers_json": '{"Accept-Language":"en"}',
+            "include_tags": ["h1"],
+            "exclude_tags": ["script"],
+        }
+        await call(
+            tool,
+            **common,
+            allow_external_links=True,
+            allow_backward_links=False,
+            ignore_sitemap=True,
+            ignore_query_parameters=True,
+            max_discovery_depth=2,
+            delay=1,
+            regex_on_full_url=True,
+            deduplicate_similar_urls=True,
+            session_name="review",
+            session_ttl=120,
+            session_recording=True,
+        )
+        body = crawl.request.call_args.args[2]
+        self.assertEqual(
+            body["browserOptions"],
+            {"sessionName": "review", "sessionTTL": 120, "sessionRecording": True},
+        )
+        self.assertTrue(body["allowExternalLinks"])
+        self.assertFalse(body["allowBackwardLinks"])
+        self.assertEqual(body["scrapeOptions"]["timeout"], 20000)
+        self.assertEqual(body["scrapeOptions"]["excludeTags"], ["script"])
+        await call(tool, **common)
+        self.assertFalse(crawl.request.call_args.args[2]["allowExternalLinks"])
+        for args in (
+            {"headers_json": '{"Cookie":"x"}'},
+            {"timeout_ms": 12, "wait_ms": 20},
+            {"allow_external_links": "false"},
+        ):
+            self.assertEqual(
+                (await call(tool, **{**common, **args}))["status"], "error"
+            )
+        for response, expected in [
+            ({"status": "cancelled"}, "success"),
+            ({"status": "running", "success": True}, "error"),
+            ({"status": "cancelled", "success": False}, "error"),
+        ]:
+            crawl.cancel_crawl.return_value = response
+            self.assertEqual(
+                (await call(sc.crawl_cancel(), task_id="task"))["status"], expected
+            )
+
+    @patch("scrapeless_google_adk.pages.client")
+    async def test_rendered_text_and_consent(self, factory):
+        fn = factory.return_value.universal.request
+        fn.return_value = "Title"
+        tool = sc.scrape_plaintext(scripts={"custom": "document.title"})
+        url = "https://example.org/"
+        r = await call(
+            tool,
+            url=url,
+            selector="h1",
+            instructions_json='[{"waitFor":["h1",1000]},{"evaluate":"custom"}]',
+        )
+        self.assertEqual(r["plaintext"], "Title")
+        opts = fn.call_args.args[2]["input"]["jsRender"]
+        self.assertEqual(
+            opts["response"], {"type": "plaintext", "options": {"selector": "h1"}}
+        )
+        self.assertEqual(opts["instructions"][-1], {"evaluate": "document.title"})
+        for invalid in (
+            '[{"evaluate":"document.cookie"}]',
+            '[{"wait":-1}]',
+            '[{"click":[]}]',
+            "{}",
+        ):
+            self.assertEqual(
+                (await call(tool, url=url, instructions_json=invalid))["status"],
+                "error",
+            )
+        self.assertEqual(fn.call_count, 1)
+        fn.return_value = "![](https://example.org/" + "a" * 100 + ")\nCafe"
+        maps = "https://www.google.com/maps/"
+        self.assertEqual(
+            (await call(sc.google_page(), url=maps, max_chars=4))["markdown"], "Cafe"
+        )
+        fn.return_value = "Utilizamos cookies. g.co/privacytools"
+        self.assertEqual(
+            (await call(sc.google_page(), url=maps, max_chars=3))["status"], "error"
+        )
+        fn.return_value = '{"statusCode":500,"message":"Page failed"}'
+        self.assertEqual((await call(tool, url=url))["status"], "error")
+
     @patch("scrapeless_google_adk.sources.client")
     async def test_source_dispatch(self, factory):
         start = factory.return_value.scraping.create_task
@@ -218,7 +396,9 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
             "error",
         )
         fetch.assert_not_called()
-        fetch.return_value = "Before you continue to Google"
+        factory.return_value.universal.request.return_value = (
+            "Before you continue to Google"
+        )
         self.assertEqual((await call(sc.google_page(), url=url))["status"], "error")
         folder = self.enterContext(TemporaryDirectory())
         os.environ["SCRAPELESS_ARTIFACT_DIR"] = folder
@@ -332,9 +512,9 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
                 NS(name=name), args, NS(user_content=NS(parts=[NS(text=message)]))
             )
 
-        self.assertEqual(len(make_tools()), 20)
-        os.environ["SCRAPELESS_ACCOUNT_ACTIONS"] = "profile.list"
         self.assertEqual(len(make_tools()), 21)
+        os.environ["SCRAPELESS_ACCOUNT_ACTIONS"] = "profile.list"
+        self.assertEqual(len(make_tools()), 22)
         args = {"operation": "dataset.delete", "parameters_json": '{"id":"x"}'}
         self.assertIsNone(check("account_action", args, 'dataset.delete {"id": "x"}'))
         self.assertIsNotNone(check("account_action", args, 'dataset.delete {"id":"y"}'))

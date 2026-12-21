@@ -21,6 +21,7 @@ class Browser:
         self.name = "adk-" + secrets.token_hex(10)
         self.challenge = None
         self.cdp = None
+        self.captcha_events = []
         self.record = False
         self.tracing = False
         self.trace = {}
@@ -92,10 +93,33 @@ class Browser:
             await context.tracing.start(screenshots=True, snapshots=True, sources=False)
             self.tracing = True
 
-    async def signal(self, command, params, timeout):
+    async def cdp_session(self):
         if self.cdp is None:
             self.cdp = await self.page.context.new_cdp_session(self.page)
-        return await asyncio.wait_for(self.cdp.send(command, params), timeout)
+            for name in (
+                "Captcha.detected",
+                "Captcha.solveFinished",
+                "Captcha.solveFailed",
+            ):
+                self.cdp.on(
+                    name, lambda event, name=name: self.note_captcha(name, event)
+                )
+        return self.cdp
+
+    def note_captcha(self, name, event):
+        if not isinstance(event, dict):
+            return
+        info = {"event": name}
+        if event.get("type") in ("recaptcha", "turnstile", "recaptcha_v3", "hcaptcha"):
+            info["type"] = event["type"]
+        if type(event.get("success")) is bool:
+            info["success"] = event["success"]
+        self.captcha_events.append(info)
+        del self.captcha_events[:-40]
+
+    async def signal(self, command, params, timeout):
+        session = await self.cdp_session()
+        return await asyncio.wait_for(session.send(command, params), timeout)
 
     async def approve(self):
         if not self.challenge:
@@ -134,10 +158,18 @@ class Browser:
             response = await p.goto(url, wait_until="domcontentloaded", timeout=30000)
             if response and not response.ok:
                 return error(f"Page returned HTTP {response.status}.")
-        elif action == "back":
-            await p.go_back(wait_until="domcontentloaded")
-        elif action == "forward":
-            await p.go_forward(wait_until="domcontentloaded")
+        elif action in ("back", "forward"):
+            navigate = p.go_back if action == "back" else p.go_forward
+            before = p.url
+            # Back-forward cache restores can omit a fresh DOMContentLoaded event.
+            response = await navigate(wait_until="commit", timeout=30000)
+            await p.wait_for_function(
+                "document.readyState !== 'loading'", timeout=15000
+            )
+            if response is None and p.url == before:
+                return error("No matching browser history entry.")
+            if response and not response.ok:
+                return error(f"Page returned HTTP {response.status}.")
         elif action == "click":
             await p.locator(selector).click()
         elif action == "fill":
@@ -166,6 +198,38 @@ class Browser:
             return {**info, "action": action, "awaiting_operator": action == "mfa"}
         elif action == "mfa_wait":
             return await self.wait_confirmation(seconds)
+        elif action == "captcha_events":
+            if self.cdp is None:
+                return error("Enable event monitoring before navigating.")
+            return {
+                "status": "success",
+                "action": action,
+                "data": list(self.captcha_events),
+            }
+        elif action == "cdp":
+            if key not in (
+                "Page.getLayoutMetrics",
+                "Performance.getMetrics",
+                "DOM.getDocument",
+                "Browser.getVersion",
+                "Runtime.getHeapUsage",
+            ):
+                return error("Select a supported diagnostic command.")
+            if key == "Performance.getMetrics":
+                await self.signal("Performance.enable", {}, 10)
+            data = await self.signal(
+                key, {"depth": 0} if key == "DOM.getDocument" else {}, 10
+            )
+            if key == "DOM.getDocument":
+                node = data["root"]
+                data = {
+                    k: node[k]
+                    for k in ("nodeName", "nodeType", "childNodeCount")
+                    if k in node
+                }
+            if not data:
+                return error("No diagnostic data returned.")
+            return {"status": "success", "action": action, "data": data}
         elif action == "devtools":
             return {
                 "status": "success",
@@ -210,10 +274,34 @@ def browser_session(
     allowed_extensions=(),
     allow_mfa=False,
     allow_local_trace=False,
+    monitor_captcha=False,
+    captcha_config=None,
 ):
     """Construct a tool for one application. Explicitly close every browser you open."""
     token = client(api_key).browser.api_key
     sessions = {}
+    if captcha_config is not None:
+        switches = {
+            "autoSolve",
+            "enabledForRecaptcha",
+            "enabledForRecaptchaV3",
+            "enabledForTurnstile",
+        }
+        if (
+            not isinstance(captcha_config, dict)
+            or not captcha_config
+            or set(captcha_config) - switches - {"apiKey"}
+            or any(
+                type(captcha_config[k]) is not bool
+                for k in switches & captcha_config.keys()
+            )
+            or (
+                "apiKey" in captcha_config
+                and not isinstance(captcha_config["apiKey"], str)
+            )
+        ):
+            raise ValueError("Invalid host CAPTCHA settings.")
+        config = json.dumps(captcha_config)
     presets = {
         name: fingerprint_option(fp) for name, fp in (fingerprints or {}).items()
     }
@@ -236,7 +324,7 @@ def browser_session(
         local_trace: bool = False,
         persist_profile: bool = False,
     ) -> dict:
-        """Use open (ttl in seconds, allowed extension_ids, fingerprint preset, record or local_trace), goto, back, forward, click, fill, press, wait, wait_for, scroll, text, html, snapshot, screenshot, live, replay, devtools (optional selector), mfa, mfa_wait or close. Never pass authentication codes. Close after use."""
+        """Use open (ttl in seconds, allowed extension_ids, fingerprint preset, record or local_trace), goto, back, forward, click, fill, press, wait, wait_for, scroll, text, html, snapshot, screenshot, live, replay, devtools (optional selector), cdp (key is Page.getLayoutMetrics, Performance.getMetrics, DOM.getDocument, Browser.getVersion or Runtime.getHeapUsage), captcha_events, mfa, mfa_wait or close. Never pass authentication codes. Close after use."""
         ctx = getattr(tool_context, "session", None)
         session = (ctx.app_name, ctx.user_id, ctx.id) if ctx else None
         extensions = extension_ids or []
@@ -312,6 +400,14 @@ def browser_session(
                         local_trace=local_trace,
                         persist=persist_profile,
                     )
+                    if monitor_captcha or captcha_config is not None:
+                        await browser.cdp_session()
+                        if captcha_config is not None:
+                            result = await browser.signal(
+                                "Captcha.setConfig", {"config": config}, 10
+                            )
+                            if result.get("error") or result.get("success") is False:
+                                raise ValueError("Browser configuration failed.")
                     return {
                         "status": "success",
                         "action": "open",
@@ -367,7 +463,23 @@ def browser_session(
                 return await browser.approve()
         return False
 
+    async def get_cdp_session(app_name=None, user_id=None, session_id=None):
+        """Trusted host only. The raw Playwright session is never a model argument or result."""
+        ident = (app_name, user_id, session_id) if app_name is not None else None
+        browser = sessions.get(ident)
+        if not browser:
+            raise ValueError("Open a browser first.")
+        async with browser.lock:
+            if (
+                sessions.get(ident) is not browser
+                or not browser.page
+                or browser.challenge
+            ):
+                raise ValueError("Session unavailable.")
+            return await browser.cdp_session()
+
     tool = FunctionTool(browser_session)
+    tool.get_cdp_session = get_cdp_session
     tool.confirm_mfa = confirm_mfa
     tool.close_session = close_session
     return tool

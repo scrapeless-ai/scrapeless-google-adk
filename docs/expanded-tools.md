@@ -40,6 +40,8 @@ pending. Starting another request can incur another charge.
 | `amazon_scrape` | For `product` or `seller`, supply `url`. For `keywords` or `rufus`, supply `keywords` and an optional marketplace suffix in `domain`. |
 | `tiktok_scrape` | Use `user_detail` with a username, `user_work` with a public `sec_uid`, or `shop_page` with a product ID and matching `region`. Pass the value in `identifier`. |
 
+Google Search, Shopping and vertical searches accept `tbs` (for example, `qdr:w` for a week) and either a plain `location` or an encoded `uule`. For Amazon keyword search, set `department` to the marketplace alias. For TikTok `user_work`, supply the cursor as a string and `count` as a positive integer. The default initial cursor is `"0"`. A response may omit the next cursor. Keep post IDs to remove duplicates. The separate `limit` caps returned lists locally.
+
 All four tools above use `source_result` for pending requests. Ordinary and shopping searches use `search_result`.
 
 ## Pages and crawls
@@ -49,9 +51,31 @@ Applications accepting untrusted users should also enforce their own destination
 
 - `scrape_start` accepts one to ten entries in `urls`. Resume with `scrape_result` using the returned `task_id` and `batch` flag.
 - `crawl_start` accepts a starting URL, a limit of one to ten pages, `max_depth`, `include_paths` and `exclude_paths`. Poll `crawl_result`. The runner only accepts a cancellation command of the form `crawl_cancel TASK_ID`.
-- Both paths support `formats` such as `markdown`, `html`, `rawHtml`, `links`, `screenshot` and `screenshot@fullPage`. Optional settings include `only_main_content`, `wait_ms` and `browser_country`.
-- For Web Unlocker, choose `scrape_markdown`, `scrape_html` or `scrape_screenshot`. Text tools accept `js_render`, `country`, `redirect` and non-sensitive `headers_json`. The agent allows GET. Direct callers can select POST.
-- `google_page` reads a supplied Google Maps, Hotels, Flights or Scholar URL through Web Unlocker. It returns page text where available. Only Hotels returned usable text in testing. It provides no structured maps, hotel, fare or paper data.
+- Both paths support `formats` such as `markdown`, `html`, `rawHtml`, `links`, `screenshot` and `screenshot@fullPage`. Use `only_main_content`, `wait_ms`, `timeout_ms`, `include_tags`, `exclude_tags`, public `headers_json` and `browser_country` to control retrieval. A nonzero page timeout must exceed the wait. Use `session_name`, `session_ttl` (60 to 900 seconds) and `session_recording` for browser sessions. Recording requires host permission in the built-in agent.
+- A site crawl also accepts `max_discovery_depth`, `allow_backward_links`, `ignore_sitemap`, `deduplicate_similar_urls`, `ignore_query_parameters`, `regex_on_full_url` and `delay`. The agent needs `SCRAPELESS_EXTERNAL_LINKS=1` in the host and `allow_external_links=True` on the call to follow external links. Limit crawls to authorized destinations. Inspect the returned pages even when a task reports completion.
+- For Web Unlocker, choose `scrape_markdown`, `scrape_html`, `scrape_plaintext` or `scrape_screenshot`. HTML and Markdown accept `js_render`. Text tools accept `country`, `redirect` and non-sensitive `headers_json`. The agent allows GET. Direct callers can select POST.
+- `google_page` reads a supplied Google Maps, Hotels, Flights or Scholar URL through Web Unlocker. It returns page text where available. Maps, Flights and Hotels returned page text in selected tests. Scholar did not. Verify the requested content before relying on the result. It provides no structured maps, hotel, fare or paper data.
+
+### Extract a rendered element
+
+Pass `selector` and `instructions_json` to any of the four Web Unlocker tools. These options enable rendering. The screenshot tool supports `image_format="png"` or `"jpeg"`. A selector takes precedence over a full-page screenshot.
+
+```python
+import asyncio
+from scrapeless_google_adk import scrape_plaintext
+
+result = asyncio.run(scrape_plaintext().run_async(
+    args={
+        "url": "https://www.iana.org/help/example-domains",
+        "selector": "h1",
+        "instructions_json": '[{"waitFor":["h1",5000]}]',
+    },
+    tool_context=None,
+))
+print(result)
+```
+
+The built-in agent supports `wait` and `waitFor` by default. Enable `SCRAPELESS_BROWSER_INTERACTIONS=1` for `click`, `fill`, `keyboard` and host-approved `evaluate` scripts. Configure trusted aliases with `scripts={"heading": "document.title"}` in Python or `SCRAPELESS_RENDER_SCRIPTS` as a JSON object in the host. Use `[{"evaluate":"heading"}]` as the instruction array. Never include credentials in instructions.
 
 ## AI Scraper and notifications
 
@@ -63,6 +87,8 @@ Specify a two-letter `country`. ChatGPT and Perplexity support `web_search`.
 ChatGPT, Gemini and both Google engines accept `shopping`. Both Google engines
 also accept `location`. Copilot and Grok accept engine-specific `mode` values.
 Call `ai_scraper_result` for a pending task. Treat generated text as unverified.
+
+Set `save_raw=True` on both AI tool constructors or enable `SCRAPELESS_SAVE_AI_RAW=1` in the host. The model receives a bounded answer and the filename in `raw_artifact`. The full terminal JSON response stays in `SCRAPELESS_ARTIFACT_DIR` (default `outputs/artifacts`). Protect files containing prompts or third-party data. Check `raw_save_error` if no file was written.
 
 To receive notifications, configure a trusted HTTPS endpoint with
 `SCRAPELESS_WEBHOOK_URL` or pass `webhook_url` to the constructor.
@@ -99,6 +125,12 @@ The built-in agent reads the environment settings above. For direct Python
 calls, pass `fingerprints`, `allowed_extensions`, `allow_local_trace` and
 `allow_mfa` to the browser tool constructor as appropriate.
 
+### Browser diagnostics
+
+Use `action="cdp"` with a `key` of `Browser.getVersion`, `Page.getLayoutMetrics`, `Performance.getMetrics`, `DOM.getDocument` (root metadata) or `Runtime.getHeapUsage`. For full Chrome DevTools Protocol access, trusted Python code can call `await tool.get_cdp_session()` after opening the browser. Supply the same app name, user ID and session ID for an ADK session. The returned Playwright CDP session supports native commands and event subscriptions. Keep that handle in the host and close the browser after use.
+
+Enable `monitor_captcha=True` or `SCRAPELESS_CAPTCHA_EVENTS=1` before navigation. Use `action="captcha_events"` to read the last 40 detection, completion or failure events without tokens. Set `captcha_config={"autoSolve": False}` or the equivalent host JSON in `SCRAPELESS_CAPTCHA_CONFIG` to configure the session. Store authentication settings outside prompts. An empty event list does not prove challenge handling.
+
 ### Manual MFA
 
 Enable `SCRAPELESS_MFA=1` for a trusted interactive host. Keep both recording
@@ -116,7 +148,7 @@ An operator confirmation alone cannot establish that sign-in succeeded.
 
 ## Optional account operations
 
-The built-in agent registers 20 tools by default. Enable the remaining tool with
+The built-in agent registers 21 tools by default. Enable the remaining tool with
 `SCRAPELESS_ACCOUNT_ACTIONS=profile.list,session.list`, for example. An explicit
 agent command can be `profile.list {"page_size": 5}`. Direct callers use
 `sc.account_action(allowed=["profile.list"])` and pass `operation` and

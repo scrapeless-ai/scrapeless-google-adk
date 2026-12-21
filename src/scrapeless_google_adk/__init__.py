@@ -10,7 +10,13 @@ from .jobs import (
     scrape_result,
     scrape_start,
 )
-from .pages import google_page, scrape_html, scrape_markdown, scrape_screenshot
+from .pages import (
+    google_page,
+    scrape_html,
+    scrape_markdown,
+    scrape_plaintext,
+    scrape_screenshot,
+)
 from .platform import account_action
 from .search import google_search, search_result, shopping_search, web_search
 from .sources import (
@@ -36,6 +42,7 @@ __all__ = [
     "google_vertical",
     "scrape_html",
     "scrape_markdown",
+    "scrape_plaintext",
     "scrape_result",
     "scrape_screenshot",
     "scrape_start",

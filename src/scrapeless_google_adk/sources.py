@@ -194,10 +194,14 @@ def google_vertical(*, api_key=None):
         google_domain: str = "",
         start: int = 0,
         limit: int = 10,
+        uule: str = "",
+        tbs: str = "",
     ) -> dict:
         """Search Google images, local, videos, web, jobs, news or short_videos. For pending call source_result."""
         if mode not in MODES or not query.strip() or not 0 <= start <= 1000:
             return error("Select a supported mode, query and nonnegative offset.")
+        if location and uule:
+            return error("Choose location or uule, not both.")
         if mode != "web":
             gl, hl = gl or "us", hl or "en"
         if (gl and not re.fullmatch("[a-zA-Z]{2}", gl)) or (
@@ -210,6 +214,8 @@ def google_vertical(*, api_key=None):
             ("hl", hl),
             ("start", start),
             ("location", location),
+            ("uule", uule),
+            ("tbs", tbs),
             ("google_domain", google_domain),
         ):
             if value:
@@ -275,9 +281,16 @@ def amazon_scrape(*, api_key=None):
         zip_code: str = "",
         page: int = 1,
         limit: int = 10,
+        department: str = "",
     ) -> dict:
         """Use product or seller with an Amazon URL, or keywords or rufus with a query in keywords."""
         inputs = {"type": operation}
+        if department:
+            if operation != "keywords" or not re.fullmatch(
+                "[a-zA-Z0-9_-]{1,100}", department
+            ):
+                return error("Use an Amazon department alias with keywords only.")
+            inputs["department"] = department
         if operation in ("product", "seller"):
             if not valid_url(url) or not re.fullmatch(
                 r"(?:[a-z0-9-]+\.)*amazon\.[a-z]{2,3}(?:\.[a-z]{2})?",
@@ -310,7 +323,12 @@ def tiktok_scrape(*, api_key=None):
     service = client(api_key).scraping
 
     async def tiktok_scrape(
-        operation: str, identifier: str, region: str = "gb", limit: int = 10
+        operation: str,
+        identifier: str,
+        region: str = "gb",
+        limit: int = 10,
+        cursor: str = "",
+        count: int | None = None,
     ) -> dict:
         """Read a public TikTok profile (user_detail, unique_id), videos (user_work, sec_uid) or product (shop_page, product_id)."""
         choices = {
@@ -322,6 +340,19 @@ def tiktok_scrape(*, api_key=None):
             return error("Invalid TikTok operation or identifier.")
         suffix, key = choices[operation]
         inputs = {key: identifier}
+        if cursor or count is not None:
+            if operation != "user_work":
+                return error("Pagination applies to user_work only.")
+            if cursor:
+                if not isinstance(cursor, str) or not re.fullmatch(
+                    r"[0-9]{1,32}", cursor
+                ):
+                    return error("Use a numeric cursor string.")
+                inputs["cursor"] = cursor
+            if count is not None:
+                if type(count) is not int or count < 1:
+                    return error("Use a positive post count.")
+                inputs["count"] = count
         if operation == "shop_page":
             inputs["region"] = region
         return await _start(service, "scraper.tiktok." + suffix, inputs, limit)

@@ -80,7 +80,7 @@ Read `page.json` for the excerpt and separate title and price matches. A matchin
 
 ## Add tools to an agent
 
-The [built-in agent](src/scrapeless_google_adk/research_agent.py) registers 20 [tools](#tool-reference) by default. A separate account tool appears when the host enables specific operations. The model selects tools for each request. Enable the products you plan to use. For single pages and crawl starting points, provide the exact authorized URL in your message. The built-in agent checks it against your message before calling the tool.
+The [built-in agent](src/scrapeless_google_adk/research_agent.py) registers 21 [tools](#tool-reference) by default. A separate account tool appears when the host enables specific operations. The model selects tools for each request. Enable the products you plan to use. For single pages and crawl starting points, provide the exact authorized URL in your message. The built-in agent checks it against your message before calling the tool.
 
 To register a smaller set of nine tools on your own agent, set `SCRAPELESS_API_KEY` and use the example below. Each constructor returns an ADK `FunctionTool`. The snippet defines the agent without making a request. The built-in agent also checks URLs, screens shopping results and polls pending jobs.
 
@@ -205,13 +205,13 @@ Each tool returns a Python dictionary with `status` set to `success`, `pending` 
 | Scraping API | `web_search()` or `google_search()`, `shopping_search()` | Pass `query`, country `gl` (us), language `hl` (en) and `limit` (1-10). Read `results`. Shopping rows may include `price`, `source`, `rating` and `link`. |
 | Scraping API | `search_result()` | Resume with `task_id`, the original `shopping` flag and desired `limit`. |
 | Crawl | `crawl_start()`, `crawl_result()` | Start with `url` and `limit` (1-10). Check by `task_id`. Inspect `completed`, `total` and usable `pages`, each with up to 3,000 Markdown characters. |
-| Web Unlocker | `scrape_markdown()`, `scrape_html()` | Supply `url` and optional `max_chars` (default 8,000, maximum 50,000). Inspect `markdown` or `html`, `url` and `truncated`. HTML requests skip JavaScript rendering by default. |
+| Web Unlocker | `scrape_markdown()`, `scrape_html()`, `scrape_plaintext()` | Supply `url` and optional `max_chars` (default 8,000, maximum 50,000). Inspect `markdown`, `html` or `plaintext`, `url` and `truncated`. HTML requests skip JavaScript rendering by default. |
 | AI Scraper | `ai_scraper_start()`, `ai_scraper_result()` | Choose an `engine` (default `chatgpt`), send a public `prompt` and check by `task_id`. Read `answer` and `truncated`. An answer is generated text, not a verified source. |
 | Search and trends | `google_vertical()`, `google_trends()` | Choose a search mode or Trends data type. Inspect `data` and `truncated`. |
 | Marketplaces | `amazon_scrape()`, `tiktok_scrape()` | Choose an operation and supply a public identifier, URL or query. |
 | Source jobs | `source_result()` | Resume Trends, vertical, Amazon and TikTok jobs with the original ID and limit. |
 | Crawl | `scrape_start()`, `scrape_result()`, `crawl_cancel()` | Read one URL or a batch. Preserve the batch flag. Cancellation applies to a site crawl only. |
-| Web Unlocker | `scrape_screenshot()`, `google_page()` | Save a PNG locally or request Google specialist page text where available. |
+| Web Unlocker | `scrape_screenshot()`, `google_page()` | Save a PNG or JPEG locally or request Google specialist page text where available. |
 | Agent Browser | `browser_session()` | Open a remote session, navigate, inspect, capture and close. See [browser options and handoff](docs/expanded-tools.md#agent-browser). |
 | Optional account access | `account_action()` | Allow individual extension, profile, session, actor and storage operations. Disabled by default. |
 
