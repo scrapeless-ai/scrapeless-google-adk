@@ -87,11 +87,10 @@ with the same directory. For a new search, use a new directory.
 
 ## Run the built-in agent
 
-The built-in agent registers 21 tools by default. It supports search, Trends, Amazon,
-TikTok, single and batch retrieval, site crawls, screenshots, browser sessions
-and ten AI Scraper engines. Install the browser
-extra to open remote sessions. Account operations require a separate, explicit
-allowlist in the host application.
+The built-in agent registers 20 tools across Scraping API, Crawl, Web Unlocker
+and AI Scraper. Search Google and Google Shopping, explore Trends, retrieve
+Amazon and TikTok data, crawl sites, extract text or screenshots, and query
+ten AI Scraper engines.
 
 Request only the services you need. Use public prompts and include the
 exact authorized page or crawl URL in your message. Tool results go to

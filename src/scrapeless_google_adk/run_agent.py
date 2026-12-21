@@ -62,8 +62,6 @@ async def inspect_events(events, prompt, folder, *, required=()):
             attempted.add(call.name)
             calls[(call.name, call.id)] = call.args or {}
             if call.name in (
-                "account_action",
-                "browser_session",
                 "scrape_html",
                 "scrape_markdown",
                 "ai_scraper_start",
@@ -134,20 +132,8 @@ async def inspect_events(events, prompt, folder, *, required=()):
                     and data.get("artifact")
                     and data.get("bytes", 0) > 0
                 )
-            elif name == "browser_session":
-                usable = (
-                    (args.get("action") and data.get("action") == args.get("action"))
-                    or data.get("data")
-                    or data.get("artifact")
-                )
-                if args.get("action") == "mfa_wait":
-                    usable = usable and data.get("operator_confirmed") is True
             elif name == "crawl_cancel":
                 usable = data.get("cancelled") and task_id == args.get("task_id")
-            elif name == "account_action":
-                usable = (
-                    data.get("operation") == args.get("operation") and "data" in data
-                )
             elif RESULT_TOOL.get(name) == "source_result":
                 usable = bool(data.get("data"))
             elif name in ("crawl_start", "scrape_start"):
@@ -225,9 +211,7 @@ async def main(prompt: str, folder: Path | None = None, *, required=()) -> None:
     from .research_agent import root_agent
 
     if set(required) - {tool.name for tool in root_agent.tools}:
-        raise ValueError(
-            "A required tool is disabled. Check configured account operations."
-        )
+        raise ValueError("A required tool is not registered on this agent.")
     if prompt == DEFAULT_PROMPT:
         folder = folder or Path("outputs") / datetime.now(UTC).strftime(
             "agent-%Y%m%dT%H%M%S%fZ"
@@ -248,15 +232,8 @@ async def main(prompt: str, folder: Path | None = None, *, required=()) -> None:
             # Allow one turn per requested tool plus a final answer.
             run_config=RunConfig(max_llm_calls=max(12, len(set(required)) + 1)),
         )
-        try:
-            async with aclosing(events):
-                await inspect_events(events, prompt, folder, required=required)
-        finally:
-            for tool in root_agent.tools:
-                if tool.name == "browser_session":
-                    await tool.close_session(
-                        session.app_name, session.user_id, session.id
-                    )
+        async with aclosing(events):
+            await inspect_events(events, prompt, folder, required=required)
 
 
 def cli():

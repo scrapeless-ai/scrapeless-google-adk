@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "scrapeless-google-adk"
-version = "0.1.4"
+version = "0.1.5.dev0"
 description = "Native Google ADK tools for Scrapeless search, page retrieval, crawl and AI Scraper"
 keywords = ["scrapeless", "google-adk", "function-tools", "web-search", "shopping"]
 classifiers = [
@@ -15,10 +15,9 @@ readme = {file = "PACKAGE.md", content-type = "text/markdown"}
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-dependencies = ["google-adk>=2.16,<3", "scrapeless>=1.3,<2", "requests>=2.32,<3"]
+dependencies = ["google-adk>=2.16,<3", "scrapeless>=1.3,<2"]
 
 [project.optional-dependencies]
-browser = ["playwright>=1.49,<2"]
 webhooks = ["svix>=1.45,<2"]
 models = ["litellm[mcp]>=1.84,<1.106.3"]
 openrouter = ["litellm[mcp]>=1.84,<1.106.3"]

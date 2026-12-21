@@ -1,6 +1,6 @@
 # Expanded tools for Google ADK
 
-Install the package with optional dependencies using `python -m pip install --upgrade 'scrapeless-google-adk[models,browser,webhooks]'`.
+From the repository root, run `python -m pip install -e '.[models,webhooks]'` to include model adapters and webhook verification.
 Set `SCRAPELESS_API_KEY` in the process that runs ADK. Direct tool calls use Scrapeless credits.
 An agent also needs credentials for a model that supports tool calling.
 
@@ -98,78 +98,3 @@ In your receiving application, use
 `scrapeless_google_adk.platform.verify_webhook(raw_body, headers, signing_secret)`
 with the original request bytes. Reject verification errors and deduplicate
 deliveries by message ID. The application hosts the endpoint and holds the secret.
-
-## Agent Browser
-
-Install the browser extra. Call one `browser_session()` tool in sequence.
-Start with `open`, then `goto` with a user-supplied URL. Use `text`, `html`,
-`snapshot`, `screenshot`, `scroll`, `wait`, `wait_for`, `back` or `forward`.
-Always call `close` in a cleanup block. Use one tool instance per direct caller
-when passing `tool_context=None`. ADK sessions use separate connections.
-
-### Session controls
-
-| Feature | Setup and behavior |
-| --- | --- |
-| Duration | Set `ttl` in seconds at open. This integration accepts 60 to 900 and defaults to 180. |
-| Interaction | Enable `SCRAPELESS_BROWSER_INTERACTIONS=1` for click, fill and press in the built-in agent. |
-| Profiles | Set `SCRAPELESS_PROFILE_IDS` and choose `profile_id`. To save changes, allow `SCRAPELESS_PROFILE_PERSIST=1` and set `persist_profile=True`. |
-| Browser settings | Define `SCRAPELESS_FINGERPRINTS` as a JSON object of named presets. Pass a preset name in `fingerprint`. The host controls platform, user agent, display size and locale. Arbitrary browser switches are excluded. |
-| Extensions | List trusted installed IDs in `SCRAPELESS_EXTENSION_IDS` and pass an array in `extension_ids`. For upload or update, the host maps archive names to approved local ZIP files using `SCRAPELESS_EXTENSION_FILES`. Only enable specific account operations below. |
-| Live view | Call `live`. Open the private text file under `SCRAPELESS_ARTIFACT_DIR` (default `outputs/artifacts`) while the session is active. |
-| Recording | Enable `SCRAPELESS_RECORDING=1` and open with `record=True`. After close, look up `session_name` in Scrapeless session history for cloud replay. |
-| Local playback | Enable `SCRAPELESS_LOCAL_TRACE=1` and request `local_trace=True` at open. Call `replay` to stop and save the trace, or collect the ZIP on close. Open it locally with `playwright show-trace outputs/artifacts/FILE.zip`. |
-| Diagnostics | Call `devtools` for recent console levels, errors and network metadata. Pass `selector` to inspect tag, dimensions and visibility. Raw log text, request headers and bodies are excluded. |
-
-Traces may contain sensitive information, including page data and network
-requests. Use public test pages, protect artifacts and delete them when done.
-The built-in agent reads the environment settings above. For direct Python
-calls, pass `fingerprints`, `allowed_extensions`, `allow_local_trace` and
-`allow_mfa` to the browser tool constructor as appropriate.
-
-### Browser diagnostics
-
-Use `action="cdp"` with a `key` of `Browser.getVersion`, `Page.getLayoutMetrics`, `Performance.getMetrics`, `DOM.getDocument` (root metadata) or `Runtime.getHeapUsage`. For full Chrome DevTools Protocol access, trusted Python code can call `await tool.get_cdp_session()` after opening the browser. Supply the same app name, user ID and session ID for an ADK session. The returned Playwright CDP session supports native commands and event subscriptions. Keep that handle in the host and close the browser after use.
-
-Enable `monitor_captcha=True` or `SCRAPELESS_CAPTCHA_EVENTS=1` before navigation. Use `action="captcha_events"` to read the last 40 detection, completion or failure events without tokens. Set `captcha_config={"autoSolve": False}` or the equivalent host JSON in `SCRAPELESS_CAPTCHA_CONFIG` to configure the session. Store authentication settings outside prompts. An empty event list does not prove challenge handling.
-
-### Manual MFA
-
-Enable `SCRAPELESS_MFA=1` for a trusted interactive host. Keep both recording
-options off. Call `mfa` at the challenge to create a private live link. A human
-completes the challenge on the original site. Never send a verification code to
-the model. While waiting, the tool only permits `mfa_wait` and `close`.
-
-In an interactive terminal the operator types `done` after completing the
-challenge. In an embedded application, a trusted callback calls
-`await tool.confirm_mfa(app_name, user_id, session_id)` for the same ADK session.
-For a single direct caller using `tool_context=None`, call
-`await tool.confirm_mfa()`. Only a confirmation flag is sent. Use `mfa_wait`
-with `seconds=60` to receive it. Separately verify the expected page state.
-An operator confirmation alone cannot establish that sign-in succeeded.
-
-## Optional account operations
-
-The built-in agent registers 21 tools by default. Enable the remaining tool with
-`SCRAPELESS_ACCOUNT_ACTIONS=profile.list,session.list`, for example. An explicit
-agent command can be `profile.list {"page_size": 5}`. Direct callers use
-`sc.account_action(allowed=["profile.list"])` and pass `operation` and
-`parameters_json` to the tool. Limit permissions and data visibility to trusted
-callers. The agent forwards results to its model provider. Writes, removals,
-queue pulls and actor commands can affect account state or spend credits.
-
-Use the group and operation together, such as `dataset.items`. Lists support
-`page` and `page_size` where applicable. Use `id` for the resource ID.
-
-| Group | Operations and additional inputs |
-| --- | --- |
-| extension | `list`, `get` (id), `upload` (archive, name), `update` (id, archive, name), `delete` (id) |
-| session | `list`, `live` (id) |
-| profile | `list`, `get`, `create` (name), `delete` |
-| actor | `run` (input, optional options), `runs`, `status` (run_id), `abort` (run_id), `build`, `build_status` and `abort_build` (build_id) |
-| dataset | `list`, `create` (name), `get`, `rename` (name), `append` (items), `items`, `delete` |
-| kv | `list`, `create` (name), `get`, `rename` (name), `delete`, `keys`, `read` (key), `write` (key, value), `remove` (key), `bulk_write` (items), `bulk_remove` (keys) |
-| object | `list`, `create` (name), `get`, `delete`, `items`, `read` (object_id), `write` (name, text), `remove` (object_id) |
-| queue | `list`, `get` (name, optional id), `create` (name, actor_id, run_id), `update` (name), `delete`, `push` (name, payload, deadline), `pull`, `ack` (message_id) |
-
-Confirm service access in an isolated environment before enabling actor or storage operations.

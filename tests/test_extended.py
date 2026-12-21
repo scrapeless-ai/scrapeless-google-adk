@@ -7,11 +7,10 @@ from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import scrapeless_google_adk as sc
 from scrapeless_google_adk import jobs, platform, sources
-from scrapeless_google_adk._common import client
 
 
 async def call(tool, **args):
@@ -461,84 +460,6 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
             str(jobs._pages([{"screenshot": fetch.return_value}], 5)),
         )
 
-    @patch("scrapeless_google_adk.browser.Browser.connect", new_callable=AsyncMock)
-    async def test_browser_sessions_do_not_cross_users(self, connect):
-        browser = sc.browser_session()
-
-        async def action(user, what):
-            return await browser.run_async(
-                args={"action": what},
-                tool_context=NS(session=NS(id="same", app_name="app", user_id=user)),
-            )
-
-        self.assertEqual((await action("a", "open"))["status"], "success")
-        self.assertEqual((await action("b", "close"))["status"], "error")
-        await browser.close_session("app", "a", "same")
-        self.assertEqual((await action("a", "close"))["status"], "error")
-        connect.side_effect = RuntimeError("sensitive connection")
-        self.assertNotIn("sensitive", str(await action("b", "open")))
-
-    @patch("scrapeless.services.base.BaseService.request")
-    @patch("scrapeless_google_adk.platform._object")
-    async def test_account_sdk_dispatch_and_denial(self, object_call, request):
-        request.return_value = {"data": {"name": "demo", "password": "secret"}}
-        object_call.return_value = {"uploaded": True}
-        ops = platform._operations(client("test-key"), {})
-        self.assertEqual(len(ops), 52)
-        disabled = sc.account_action()
-        self.assertEqual(
-            (await call(disabled, operation="dataset.delete"))["status"], "error"
-        )
-        request.assert_not_called()
-        tool = sc.account_action(allowed=ops)
-        params = json.dumps(
-            {
-                "id": "abc",
-                "key": "key",
-                "run_id": "run",
-                "name": "demo",
-                "build_id": "build",
-                "input": {},
-                "value": "hello",
-                "items": [],
-                "keys": ["key"],
-                "object_id": "obj",
-                "text": "text",
-                "actor_id": "act",
-                "deadline": "2030-01-01T00:00:00Z",
-                "payload": "data",
-                "message_id": "msg",
-            }
-        )
-        os.environ["SCRAPELESS_ARTIFACT_DIR"] = self.enterContext(TemporaryDirectory())
-        for op in ops:
-            if op.startswith("extension."):
-                continue  # Covered separately with real multipart encoding and local ZIP fixtures.
-            if op.startswith("session."):
-                request.return_value = {
-                    "status": 200,
-                    "data": {
-                        "code": 200,
-                        "data": "https://example.org/?token=secret"
-                        if op == "session.live"
-                        else [{"taskId": "a", "secret": "secret"}],
-                    },
-                }
-            else:
-                request.return_value = {"data": {"name": "demo", "password": "secret"}}
-            with self.subTest(operation=op):
-                r = await call(tool, operation=op, parameters_json=params)
-                self.assertEqual(r["status"], "success")
-                self.assertNotIn("secret", str(r))
-        self.assertEqual(
-            (
-                await call(
-                    tool, operation="profile.delete", parameters_json='{"id":"../abc"}'
-                )
-            )["status"],
-            "error",
-        )
-
     def test_status_codes_are_not_taken_from_job_ids(self):
         from scrapeless import ScrapelessError
 
@@ -553,24 +474,48 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
             "503", request_error(ScrapelessError("failed with status 503"))["error"]
         )
 
+    def test_four_product_tool_registry(self):
+        from scrapeless_google_adk.research_agent import make_tools
+
+        # Stale deployment settings must not change the agent's tool surface.
+        os.environ["SCRAPELESS_ACCOUNT_ACTIONS"] = "profile.list"
+        expected = {
+            "google_search",
+            "shopping_search",
+            "search_result",
+            "google_trends",
+            "google_vertical",
+            "amazon_scrape",
+            "tiktok_scrape",
+            "source_result",
+            "crawl_start",
+            "crawl_result",
+            "crawl_cancel",
+            "scrape_start",
+            "scrape_result",
+            "scrape_markdown",
+            "scrape_html",
+            "scrape_plaintext",
+            "scrape_screenshot",
+            "google_page",
+            "ai_scraper_start",
+            "ai_scraper_result",
+        }
+        self.assertCountEqual(sc.TOOL_NAMES, expected)
+        self.assertCountEqual(sc.__all__, expected | {"web_search"})
+        self.assertCountEqual([tool.name for tool in make_tools()], expected)
+
     async def test_agent_authorization(self):
-        from scrapeless_google_adk.research_agent import _check_url, make_tools
+        from scrapeless_google_adk.research_agent import _check_url
 
         def check(name, args, message):
             return _check_url(
                 NS(name=name), args, NS(user_content=NS(parts=[NS(text=message)]))
             )
 
-        self.assertEqual(len(make_tools()), 21)
-        os.environ["SCRAPELESS_ACCOUNT_ACTIONS"] = "profile.list"
-        self.assertEqual(len(make_tools()), 22)
-        args = {"operation": "dataset.delete", "parameters_json": '{"id":"x"}'}
-        self.assertIsNone(check("account_action", args, 'dataset.delete {"id": "x"}'))
-        self.assertIsNotNone(check("account_action", args, 'dataset.delete {"id":"y"}'))
         self.assertIsNotNone(
             check("crawl_cancel", {"task_id": "abc"}, "cancel abc-123")
         )
-        self.assertIsNotNone(check("browser_session", {"action": "fill"}, "fill"))
         self.assertIsNotNone(
             check(
                 "scrape_start",

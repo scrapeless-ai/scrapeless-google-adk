@@ -259,9 +259,7 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
         from scrapeless_google_adk.research_agent import root_agent
 
         names = [tool.name for tool in root_agent.tools]
-        self.assertEqual(
-            sorted(names), sorted(set(run_agent.TOOL_NAMES) - {"account_action"})
-        )
+        self.assertEqual(sorted(names), sorted(run_agent.TOOL_NAMES))
         self.assertEqual(len(names), len(set(names)))
         page = {"url": "https://example.org/"}
         job = {"task_id": "job"}

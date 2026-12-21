@@ -4,7 +4,7 @@
 
 # Scrapeless for Google ADK
 
-Give a Python agent native Google ADK tools for Google Trends, search, shopping, Amazon, TikTok, web pages, remote browsers, site crawls and AI answers.
+Give a Google ADK agent 20 Python tools across four Scrapeless products: Scraping API, Crawl, Web Unlocker and AI Scraper.
 
 **[$5 free credits · No credit card required → Sign up](https://app.scrapeless.com/passport/register?utm_source=github&utm_medium=referral&utm_campaign=scrapeless-google-adk&utm_content=repository-readme)**
 
@@ -23,21 +23,21 @@ Give a Python agent native Google ADK tools for Google Trends, search, shopping,
 
 ## 📦 Installation
 
-Use Python 3.11 or later. On macOS or Linux, create a virtual environment and install [scrapeless-google-adk from PyPI](https://pypi.org/project/scrapeless-google-adk/).
+The [PyPI package](https://pypi.org/project/scrapeless-google-adk/) has a different default tool set. To use the 20 tools in this checkout, run these commands from the repository root with Python 3.11 or later on macOS or Linux.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade scrapeless-google-adk
+python -m pip install -e .
 ```
 
-To use other model providers, Agent Browser and webhook verification, install the optional dependencies.
+For additional model providers and AI Scraper webhook verification, install the optional dependencies.
 
 ```bash
-python -m pip install --upgrade 'scrapeless-google-adk[models,browser,webhooks]'
+python -m pip install -e '.[models,webhooks]'
 ```
 
-See [expanded tool setup and permissions](docs/expanded-tools.md) for the Google Trends example, browser sessions and account permissions.
+See [expanded tool setup and permissions](docs/expanded-tools.md) for the Google Trends example, rendering options and AI Scraper callbacks.
 
 ## Quick start
 
@@ -80,7 +80,7 @@ Read `page.json` for the excerpt and separate title and price matches. A matchin
 
 ## Add tools to an agent
 
-The [built-in agent](src/scrapeless_google_adk/research_agent.py) registers 21 [tools](#tool-reference) by default. A separate account tool appears when the host enables specific operations. The model selects tools for each request. Enable the products you plan to use. For single pages and crawl starting points, provide the exact authorized URL in your message. The built-in agent checks it against your message before calling the tool.
+The [built-in agent](src/scrapeless_google_adk/research_agent.py) registers 20 [tools](#tool-reference) by default. The model selects tools for each request. Enable the products you plan to use. For single pages and crawl starting points, provide the exact authorized URL in your message. The built-in agent checks it against your message before calling the tool.
 
 To register a smaller set of nine tools on your own agent, set `SCRAPELESS_API_KEY` and use the example below. Each constructor returns an ADK `FunctionTool`. The snippet defines the agent without making a request. The built-in agent also checks URLs, screens shopping results and polls pending jobs.
 
@@ -137,7 +137,7 @@ From a repository checkout, you can also open an interactive session with `adk r
 
 ### Choose a model
 
-Keep the tool-capable model already configured in your ADK application. The example runner defaults to direct Gemini. For another provider, install the optional LiteLLM adapter with `python -m pip install --upgrade 'scrapeless-google-adk[models]'`. Choose one row and replace `MODEL_ID` with a tool-capable model available to your account.
+Keep the tool-capable model already configured in your ADK application. The example runner defaults to direct Gemini. For another provider, install the optional LiteLLM adapter with `python -m pip install -e '.[models]'`. Choose one row and replace `MODEL_ID` with a tool-capable model available to your account.
 
 | Route | ADK_MODEL | Additional key |
 | --- | --- | --- |
@@ -149,7 +149,7 @@ Keep the tool-capable model already configured in your ADK application. The exam
 For example, to use OpenAI, set these variables in place of the Gemini key. The selected provider receives the conversation and tool results and may charge for model use.
 
 ```bash
-python -m pip install --upgrade 'scrapeless-google-adk[models]'
+python -m pip install -e '.[models]'
 export ADK_MODEL="openai/gpt-4.1-mini"
 export OPENAI_API_KEY="YOUR_OPENAI_API_KEY"
 python -m scrapeless_google_adk.run_agent
@@ -207,13 +207,11 @@ Each tool returns a Python dictionary with `status` set to `success`, `pending` 
 | Crawl | `crawl_start()`, `crawl_result()` | Start with `url` and `limit` (1-10). Check by `task_id`. Inspect `completed`, `total` and usable `pages`, each with up to 3,000 Markdown characters. |
 | Web Unlocker | `scrape_markdown()`, `scrape_html()`, `scrape_plaintext()` | Supply `url` and optional `max_chars` (default 8,000, maximum 50,000). Inspect `markdown`, `html` or `plaintext`, `url` and `truncated`. HTML requests skip JavaScript rendering by default. |
 | AI Scraper | `ai_scraper_start()`, `ai_scraper_result()` | Choose an `engine` (default `chatgpt`), send a public `prompt` and check by `task_id`. Read `answer` and `truncated`. An answer is generated text, not a verified source. |
-| Search and trends | `google_vertical()`, `google_trends()` | Choose a search mode or Trends data type. Inspect `data` and `truncated`. |
-| Marketplaces | `amazon_scrape()`, `tiktok_scrape()` | Choose an operation and supply a public identifier, URL or query. |
-| Source jobs | `source_result()` | Resume Trends, vertical, Amazon and TikTok jobs with the original ID and limit. |
+| Scraping API | `google_vertical()`, `google_trends()` | Choose a search mode or Trends data type. Inspect `data` and `truncated`. |
+| Scraping API | `amazon_scrape()`, `tiktok_scrape()` | Choose an operation and supply a public identifier, URL or query. |
+| Scraping API | `source_result()` | Resume Trends, vertical, Amazon and TikTok jobs with the original ID and limit. |
 | Crawl | `scrape_start()`, `scrape_result()`, `crawl_cancel()` | Read one URL or a batch. Preserve the batch flag. Cancellation applies to a site crawl only. |
 | Web Unlocker | `scrape_screenshot()`, `google_page()` | Save a PNG or JPEG locally or request Google specialist page text where available. |
-| Agent Browser | `browser_session()` | Open a remote session, navigate, inspect, capture and close. See [browser options and handoff](docs/expanded-tools.md#agent-browser). |
-| Optional account access | `account_action()` | Allow individual extension, profile, session, actor and storage operations. Disabled by default. |
 
 `web_search()` is an alias of `google_search()`. Both register as `google_search`. Choose one.
 
