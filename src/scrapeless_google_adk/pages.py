@@ -194,8 +194,12 @@ async def _read(
     )
     if (
         "<p>page not available</p>" in lowered
-        or (fmt in ("markdown", "plaintext") and full_html)
-    ) or (fmt == "html" and not re.search(r"<[a-zA-Z][^>]*>", text)):
+        or lowered.strip() == "page not available"
+    ):
+        return error("The target returned a page unavailable message.")
+    if (fmt in ("markdown", "plaintext") and full_html) or (
+        fmt == "html" and not re.search(r"<[a-zA-Z][^>]*>", text)
+    ):
         return error(f"Unexpected page format. Expected {fmt}.")
     if strip_images:
         # Map tiles can exhaust the entire text budget before the first listing.

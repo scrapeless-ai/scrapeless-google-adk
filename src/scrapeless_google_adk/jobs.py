@@ -124,6 +124,8 @@ def _failure_reason(detail):
     # Only return known categories. Raw diagnostics can include private URLs.
     if isinstance(detail, str):
         message = detail.lower()
+        if "parse once profile error" in message:
+            return "Scrapeless could not parse the scrape profile."
         if message.startswith("all scraping engines failed"):
             return "All Scrapeless scraping engines failed."
         if message.startswith(("timeout", "timed out")):

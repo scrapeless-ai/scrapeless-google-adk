@@ -114,7 +114,7 @@ export GOOGLE_API_KEY="YOUR_GOOGLE_API_KEY"
 python -m scrapeless_google_adk.run_agent --output-dir outputs/agent
 ```
 
-The default prompt requests three US listings for `travel backpack 30L`. Check the call arguments, the `shopping_search: success` event, the returned rows and the final comparison. Match prices to titles and sizes. A listing cannot establish inventory or checkout cost.
+The default prompt requests three US listings for `travel backpack 30L`. Check the call arguments, the `shopping_search: success` event, the returned rows and the final comparison. Match prices to titles and sizes. If a capacity claim lacks title evidence, the report can display listing titles and uncertainty labels in place of generated observations. A listing cannot establish inventory or checkout cost.
 
 ### Try one prompt per product
 
@@ -122,8 +122,8 @@ Run `python -m scrapeless_google_adk.run_agent "YOUR_PROMPT"` with one of these 
 
 | Product | Prompt | What to check |
 | --- | --- | --- |
-| Scraping API | Search Google Shopping for travel backpack 30L in the US. Show three titles, prices and links. | Match each price to its listing. |
-| Crawl | Use scrape_start for https://www.iana.org/help/example-domains and check the task with scrape_result. Return the heading. | Check for the heading "Example Domains" and the original task ID. |
+| Scraping API | Search Google Shopping for travel backpack 30L in the US with limit 3. Show titles, prices and links. Mark capacity as unverified unless the title states it in liters. | Match each price to its listing. |
+| Crawl | Read one page. Use only scrape_start for https://www.iana.org/help/example-domains and scrape_result with the returned task ID and batch=false. Return the heading. | Check for the heading "Example Domains" and the original task ID. |
 | Web Unlocker | Read https://example.net/ as HTML and report the page title. | Look for `scrape_html: success` and the title "Example Domain". |
 | AI Scraper | Use AI Scraper to ask ChatGPT what 12 plus 15 is. Check the task if pending and quote the answer. | Look for `ai_scraper_start`, then `ai_scraper_result` if pending, and the answer 27. |
 
@@ -157,21 +157,23 @@ python -m scrapeless_google_adk.run_agent
 
 ### Request specific tools
 
-For a custom question, repeat `--require-tool` for each mandatory tool. The runner accepts the enabled tool names. It exits with an error if a required tool is skipped, a call fails, a task stays pending, or the results lack usable evidence. For example, to check one authorized page with Crawl, run the following command.
+For a custom question, repeat `--require-tool` for each mandatory tool. Add `--only-required` to expose only those tools and their result lookups for this run. Without it, other tools remain available. It exits with an error if a required tool is skipped, a call fails, a task stays pending, or the results lack usable evidence. For example, to check one authorized page with Crawl, run the following command.
 
 ```bash
-python -m scrapeless_google_adk.run_agent --require-tool scrape_start --require-tool scrape_result \
-  "Use scrape_start for https://www.iana.org/help/example-domains and check the task with scrape_result. Return the heading."
+python -m scrapeless_google_adk.run_agent --only-required --require-tool scrape_start \
+  "Read one page. Use only scrape_start for https://www.iana.org/help/example-domains and scrape_result with the returned task ID and batch=false. Return the heading."
 ```
 
-The runner matches each result to its original task ID and service in the same run. For a pending crawl, batch, source or AI Scraper job, the agent can check the same ID up to twelve more times, five seconds apart. If it stays pending, keep the printed ID and use the corresponding Python result tool. Rerunning the original prompt may start a new job. Only require a result tool if you expect a separate lookup. AI Scraper and searches can return results immediately.
+The runner matches each result to its original task ID and service in the same run. The built-in agent checks pending Amazon requests with `source_result` before handing the result back to the model. For a pending crawl, batch, source or AI Scraper job, the agent can check the same ID up to twelve more times, five seconds apart. If it stays pending, keep the printed ID and use the corresponding Python result tool. Rerunning the original prompt may start a new job. Only require a result tool if you expect a separate lookup. AI Scraper and searches can return results immediately.
 
 To combine shopping and page retrieval, use both tool names.
 
 ```bash
-python -m scrapeless_google_adk.run_agent --require-tool shopping_search --require-tool scrape_markdown \
-  "Search US offers for Apple AirPods 4. Read https://support.apple.com/en-us/109525 and compare the listed variants with Apple's model numbers. Flag unknown versions."
+python -m scrapeless_google_adk.run_agent --only-required --require-tool shopping_search --require-tool scrape_plaintext \
+  "Use shopping_search for Apple AirPods 4 in the US with limit 3. Use scrape_plaintext on https://support.apple.com/en-us/109525 with selector=main, country=US and max_chars=20000. Quote both AirPods 4 model number groups from Apple, with and without active noise cancellation. Do not assign a model number to a listing without explicit evidence."
 ```
+
+Check that the Apple excerpt includes both model groups. If the page is unavailable or lacks model numbers, keep the offers unverified.
 
 ### Inspect the comparison
 
@@ -179,10 +181,10 @@ The fixed workflow and the default agent comparison write files in the chosen ou
 
 | File | What to verify |
 | --- | --- |
-| `search.json` | Search arguments, timestamp and tool response before grouping. The fixed workflow retains raw rows. The agent replaces excluded rows with their IDs and reasons. |
+| `search.json` | Search arguments, timestamp and tool response before grouping. The fixed workflow retains the rows returned by the tool. The agent replaces excluded rows with their IDs and reasons. |
 | `listings.csv` | Listing IDs, candidate groups, variant evidence, exclusion reasons, sellers, prices, ratings and links. |
-| `analysis.json` | Model output before citation checks. Keep this file if validation fails. |
-| `report.md` | Price range, spread, links from the search response and model observations. |
+| `analysis.json` | The fixed workflow saves the AI Scraper response. The agent saves the checked answer or a summary drawn from titles. |
+| `report.md` | Price range, spread, source links and either model observations or listing evidence. |
 
 The [example filter](src/scrapeless_google_adk/listings.py) checks English titles against query terms, including adjacent model numbers. It flags likely accessories, individual earbuds, bundles, some non-new items and explicit capacity mismatches. When a title omits the requested capacity, the row stays in the sample with a `capacity unverified` label. Excluded prices stay out of the model input and the range. The agent also omits shopping snippets, which can contradict titles. A missing ANC label leaves the version unknown. Check the seller page before treating offers as equivalent. These heuristics can miss matches or keep unrelated items. Direct SDK and tool results are unchanged.
 
@@ -290,16 +292,18 @@ This calls ChatGPT through Scrapeless. With `status` set to `success`, check tha
 
 ### Resume a job
 
-If you see `pending`, save the following as `resume.py`, replace the ID and run `python resume.py` later. For AI Scraper, replace both occurrences of `crawl_result` with `ai_scraper_result`. Running the original start script again creates a new task.
+For the single-page example above, save this as `resume.py`, replace the task ID and run `python resume.py`. For a batch, use the original `batch` value returned by `scrape_start`. Repeat the lookup while pending. Starting again creates a new billable task.
 
 ```python
 import asyncio
-from scrapeless_google_adk import crawl_result
+from scrapeless_google_adk import scrape_result
 
-print(asyncio.run(crawl_result().run_async(
-    args={"task_id": "YOUR_TASK_ID"}, tool_context=None
+print(asyncio.run(scrape_result().run_async(
+    args={"task_id": "YOUR_TASK_ID", "batch": False}, tool_context=None
 )))
 ```
+
+Site discovery uses `crawl_start` and `crawl_result`. AI Scraper uses `ai_scraper_start` and `ai_scraper_result`. For either of these, call the matching result tool with just `task_id`. In the built-in agent, request site discovery explicitly with `crawl_start URL` or `crawl_start URL limit=2`.
 
 Search performs up to ten additional checks two seconds apart. The SDK timeout is 45 seconds per HTTP request. A local timeout does not cancel a remote task.
 

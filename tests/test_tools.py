@@ -91,6 +91,14 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
         result = await run(sc.scrape_html(), url=url, max_chars=6)
         self.assertEqual(result["html"], "<html>")
         self.assertTrue(result["truncated"])
+        for message in (
+            "<html><body><p>Page not available</p></body></html>",
+            "Page not available",
+        ):
+            service.scrape.return_value = message
+            self.assertIn(
+                "unavailable", (await run(sc.scrape_markdown(), url=url))["error"]
+            )
         service.scrape.return_value = "Error: failed to retrieve"
         self.assertEqual((await run(sc.scrape_markdown(), url=url))["status"], "error")
 

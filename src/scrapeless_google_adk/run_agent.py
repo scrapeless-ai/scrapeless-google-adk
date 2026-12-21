@@ -12,7 +12,16 @@ from google.genai import types
 
 from . import TOOL_NAMES as REGISTERED
 from ._common import valid_id
-from .listings import QUERY, export_search, http_link, save, write_report
+from .listings import (
+    QUERY,
+    evidence_note,
+    export_search,
+    http_link,
+    prepare,
+    save,
+    validate_note,
+    write_report,
+)
 
 RESULT_TOOL = {
     "scrape_start": "scrape_result",
@@ -41,7 +50,7 @@ TOOL_NAMES = REGISTERED
 DEFAULT_PROMPT = (
     f"Use shopping_search once for '{QUERY}' in the US, in English, with limit 3. "
     "Compare the offers and identify possible size variants using title evidence. "
-    "Omit all prices, even as plain numbers. The application displays them. "
+    "Discuss fit labels only. Do not state volumes or prices. The application displays them. "
     "Cite at least two priced listings by their original row numbers in separate "
     "brackets, like [S1] and [S2]. Do not print URLs or calculate totals. "
     "The application will attach the original links and calculate the range."
@@ -56,6 +65,7 @@ async def inspect_events(events, prompt, folder, *, required=()):
     attempted = set()
     failures = []
     shopping = None
+    shopping_rows = []
     answer = ""
     async for event in events:
         for call in event.get_function_calls():
@@ -178,6 +188,8 @@ async def inspect_events(events, prompt, folder, *, required=()):
                 failures.append(f"{name}: {detail}")
                 continue
             completed.add(name)
+            if name == "shopping_search" and not comparison:
+                shopping_rows.extend(prepare(data["results"], args.get("query", "")))
             if name == "shopping_search" and (
                 args.get("query", "").strip().casefold() == QUERY.casefold()
                 and args.get("gl", "us").lower() == "us"
@@ -200,18 +212,37 @@ async def inspect_events(events, prompt, folder, *, required=()):
                 "Expected shopping_search for the requested US query and limit."
             )
         rows = export_search(folder, *shopping)
+        answer = answer.replace(r"\[", "[").replace(r"\]", "]")
+        validate_note(answer, rows)
+        answer = evidence_note(rows, answer, agent=True)
         save(folder / "analysis.json", {"answer": answer})
         write_report(folder, rows, answer)
     elif not completed or not answer.strip():
         raise ValueError("Expected usable tool results and a final answer.")
+    elif shopping_rows:
+        answer = evidence_note(shopping_rows, answer, show_links=True)
     print(answer)
 
 
-async def main(prompt: str, folder: Path | None = None, *, required=()) -> None:
+def restricted_agent(agent, required):
+    if not required:
+        raise ValueError("--only-required needs at least one --require-tool.")
+    names = set(required)
+    names.update(RESULT_TOOL[name] for name in required if name in RESULT_TOOL)
+    return agent.model_copy(
+        update={"tools": [t for t in agent.tools if t.name in names]}
+    )
+
+
+async def main(
+    prompt: str, folder: Path | None = None, *, required=(), only_required=False
+) -> None:
     from .research_agent import root_agent
 
     if set(required) - {tool.name for tool in root_agent.tools}:
         raise ValueError("A required tool is not registered on this agent.")
+    if only_required:
+        root_agent = restricted_agent(root_agent, required)
     if prompt == DEFAULT_PROMPT:
         folder = folder or Path("outputs") / datetime.now(UTC).strftime(
             "agent-%Y%m%dT%H%M%S%fZ"
@@ -246,6 +277,11 @@ def cli():
         default=[],
         help="Require successful evidence from this tool. Repeat for several tools.",
     )
+    parser.add_argument(
+        "--only-required",
+        action="store_true",
+        help="Limit this run to the required tools and their result lookups.",
+    )
     parser.add_argument("prompt", nargs="*")
     args = parser.parse_args()
     try:
@@ -254,6 +290,7 @@ def cli():
                 " ".join(args.prompt) or DEFAULT_PROMPT,
                 args.output_dir,
                 required=args.require_tool,
+                only_required=args.only_required,
             )
         )
     except (ValueError, FileExistsError) as exc:

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+from typing import Literal
 from urllib.parse import urlsplit
 
 from google.adk.tools import FunctionTool
@@ -274,7 +275,7 @@ def amazon_scrape(*, api_key=None):
     service = client(api_key).scraping
 
     async def amazon_scrape(
-        operation: str,
+        operation: Literal["keywords", "product", "seller", "rufus"],
         url: str = "",
         keywords: str = "",
         domain: str = "com",
@@ -283,7 +284,7 @@ def amazon_scrape(*, api_key=None):
         limit: int = 10,
         department: str = "",
     ) -> dict:
-        """Use product or seller with an Amazon URL, or keywords or rufus with a query in keywords."""
+        """Search Amazon with operation="keywords" and keywords. Use product or seller for URLs, rufus for questions."""
         inputs = {"type": operation}
         if department:
             if operation != "keywords" or not re.fullmatch(

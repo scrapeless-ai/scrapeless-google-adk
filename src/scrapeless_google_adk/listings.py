@@ -237,6 +237,37 @@ def export_search(folder: Path, args: dict, response: dict) -> list:
     return rows
 
 
+def evidence_note(rows, note, *, agent=False, show_links=False):
+    """Use listing evidence when a generated comparison may overstate capacity."""
+    items = [r for r in rows if not r["excluded"]] if show_links else comparable(rows)
+    unknown = any(r["variant"] == "capacity unverified" for r in items)
+    if not items or not (
+        (
+            unknown
+            and (
+                show_links
+                or LITERS.search(note)
+                or re.search(
+                    r"\b(?:capacity|capacities|volume|litres?|liters?)\b",
+                    note,
+                    re.IGNORECASE,
+                )
+            )
+        )
+        or (agent and MONEY.search(note))
+    ):
+        return note
+    lines = ["Listing evidence from titles:"]
+    for item in items:
+        line = f"[{item['id']}] {item['title']}"
+        if item["variant"] == "capacity unverified":
+            line += " (capacity unverified)"
+        if show_links:
+            line += f" | {item['price'] or 'Price unknown'} | {item['link']}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def validate_note(note: str, rows: list) -> None:
     ids = set(re.findall(r"\[(S\d+)\]", note))
     if not re.search(r"[a-zA-Z]{3,}", note):
@@ -278,6 +309,7 @@ def cell(value) -> str:
 def write_report(folder: Path, rows: list, note: str, *, page=None):
     note = note.replace(r"\[", "[").replace(r"\]", "]")
     validate_note(note, rows)
+    note = evidence_note(rows, note)
     priced = comparable(rows)
     amounts = [Decimal(r["usd"]) for r in priced]
     lines = [
@@ -303,7 +335,9 @@ def write_report(folder: Path, rows: list, note: str, *, page=None):
         "",
         "This range spans screened listings, possibly different versions. Missing variant labels do not establish a standard edition. Groups are review hints based on seller and title. Check size, shipping, taxes and stock separately.",
         "",
-        "## Model observations",
+        "## Listing evidence"
+        if note.startswith("Listing evidence from titles:")
+        else "## Model observations",
         "",
         *["> " + cell(line) if line else ">" for line in note.splitlines()],
     ]

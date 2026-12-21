@@ -362,7 +362,7 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
         url = "https://example.org/docs"
         content = SimpleNamespace(parts=[SimpleNamespace(text=f"Read {url}.")])
         context = SimpleNamespace(user_content=content)
-        for name in ("scrape_markdown", "scrape_html", "crawl_start"):
+        for name in ("scrape_markdown", "scrape_html"):
             tool = SimpleNamespace(name=name)
             self.assertIsNone(_check_url(tool, {"url": url}, context))
             for other in (
@@ -375,6 +375,109 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
                 )
         self.assertIsNone(
             _check_url(SimpleNamespace(name="google_search"), {}, context)
+        )
+
+    @patch.dict("os.environ", {"SCRAPELESS_API_KEY": "fixture"}, clear=True)
+    def test_site_discovery_needs_explicit_scope(self):
+        from scrapeless_google_adk.research_agent import _check_url
+
+        tool = SimpleNamespace(name="crawl_start")
+        url = "https://example.org/docs"
+
+        def check(text):
+            content = SimpleNamespace(parts=[SimpleNamespace(text=text)])
+            return _check_url(
+                tool, {"url": url, "limit": 2}, SimpleNamespace(user_content=content)
+            )
+
+        for text in (
+            f"Read {url}",
+            f"Use scrape_start for {url}",
+            f"Do not crawl {url}",
+            f"crawl_start {url} limit=1",
+            f"crawl_start {url}/other",
+        ):
+            self.assertEqual(check(text)["status"], "error")
+        self.assertIsNone(check(f"crawl_start {url} limit=2"))
+        self.assertIsNone(check(f"Crawl the site {url}"))
+
+    @patch.dict("os.environ", {"SCRAPELESS_API_KEY": "fixture"}, clear=True)
+    def test_tool_scope_is_local_and_includes_lookups(self):
+        from scrapeless_google_adk.research_agent import root_agent
+
+        def scope(*names):
+            return {t.name for t in run_agent.restricted_agent(root_agent, names).tools}
+
+        self.assertEqual(scope("scrape_start"), {"scrape_start", "scrape_result"})
+        self.assertEqual(
+            scope("shopping_search", "scrape_markdown"),
+            {"shopping_search", "search_result", "scrape_markdown"},
+        )
+        self.assertEqual(len(root_agent.tools), 20)
+        with self.assertRaises(ValueError):
+            scope()
+
+    @patch.dict("os.environ", {"SCRAPELESS_API_KEY": "fixture"}, clear=True)
+    @patch("asyncio.sleep", new_callable=AsyncMock)
+    async def test_amazon_lookup_reuses_original_id_and_limit(self, sleep):
+        from scrapeless_google_adk.research_agent import _after_tool
+
+        start = SimpleNamespace(name="amazon_scrape", run_async=AsyncMock())
+        pending = {"task_id": "job", "limit": 3, "status": "pending"}
+        done = {"task_id": "job", "status": "success", "data": ["item"]}
+        lookup = AsyncMock(side_effect=[pending, done])
+        with patch("scrapeless_google_adk.source_result") as result:
+            result.return_value.run_async = lookup
+            self.assertEqual(await _after_tool(start, {}, None, pending), done)
+            self.assertEqual(lookup.await_count, 2)
+            for call in lookup.await_args_list:
+                self.assertEqual(call.kwargs["args"], {"task_id": "job", "limit": 3})
+            start.run_async.assert_not_awaited()
+            await _after_tool(start, {}, None, done)
+            result.assert_called_once()
+
+    def test_amazon_operations_are_constrained(self):
+        from scrapeless_google_adk import amazon_scrape
+
+        schema = (
+            amazon_scrape(api_key="fixture")._get_declaration().parameters_json_schema
+        )
+        self.assertEqual(
+            set(schema["properties"]["operation"]["enum"]),
+            {"keywords", "product", "seller", "rufus"},
+        )
+
+    async def test_never_infer_liters_from_model_number(self):
+        data = {
+            "status": "success",
+            "results": [
+                {**ROWS[0], "title": "Travel Pack 30L"},
+                {**ROWS[1], "title": "Ruckpack 30 Pack XS - XL"},
+            ],
+        }
+        turns = [("shopping_search", ARGS, data)]
+        note = "Both are 30L [S1] and [S2]."
+        await self.agent(turns, note)
+        for filename in ("report.md", "analysis.json"):
+            text = (self.folder / filename).read_text()
+            self.assertNotIn("Both are", text)
+            self.assertIn("capacity unverified", text)
+            self.assertIn("Travel Pack 30L", text)
+        with redirect_stdout(io.StringIO()) as log:
+            await run_agent.inspect_events(events(turns, note), "custom", None)
+        self.assertNotIn("Both are", log.getvalue())
+        self.assertIn("https://example.com/two", log.getvalue())
+
+    def test_generated_comparison_with_unsupported_capacity(self):
+        rows = listings.prepare(ROWS, listings.QUERY)
+        listings.write_report(
+            self.folder, rows, "Both packs have a 30-liter capacity [S1] [S2]"
+        )
+        text = (self.folder / "report.md").read_text()
+        self.assertNotIn("30-liter", text)
+        self.assertIn("capacity unverified", text)
+        self.assertNotIn(
+            "$85", listings.evidence_note(rows, "[S1] $85 vs [S2]", agent=True)
         )
 
     def test_screened_duplicates_and_placeholders_do_not_create_prices(self):

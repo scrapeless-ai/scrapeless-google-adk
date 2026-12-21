@@ -23,6 +23,17 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
             patch.dict(os.environ, {"SCRAPELESS_API_KEY": "test-key"}, clear=True)
         )
 
+    @patch("scrapeless_google_adk.jobs.client")
+    async def test_profile_failure_is_sanitized(self, client):
+        service = client.return_value.scraping_crawl.scrape
+        service.check_scrape_status.return_value = {
+            "status": "failed",
+            "error": 'task completed message:"parse once profile error" private details',
+        }
+        r = await call(sc.scrape_result(), task_id="task-id", batch=False)
+        self.assertEqual(r["error"], "Scrapeless could not parse the scrape profile.")
+        self.assertEqual(r["task_id"], "task-id")
+
     @patch("scrapeless_google_adk.search.client")
     @patch("scrapeless_google_adk.sources.client")
     async def test_expanded_search_controls(self, sources_client, search_client):

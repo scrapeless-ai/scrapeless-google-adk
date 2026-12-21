@@ -114,11 +114,14 @@ Gemini and requires `GOOGLE_API_KEY`.
 To read one page instead, pass a question and require the HTML tool.
 
 ```bash
-python -m scrapeless_google_adk.run_agent --require-tool scrape_html \
+python -m scrapeless_google_adk.run_agent --only-required --require-tool scrape_html \
   "Read https://example.net/ as HTML and report the page title."
 ```
 
 The command fails if a required tool is skipped or a result is unusable.
+With `--only-required`, the agent can call only the named tools and their
+result lookups. For site discovery, explicitly request `crawl_start URL`.
+Use `scrape_start` and `scrape_result` for a single page or a batch.
 For pending tasks, the agent checks the original task ID. Save any ID
 that remains pending and check it with the matching result tool before
 submitting a new request.
