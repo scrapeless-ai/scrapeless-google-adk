@@ -1,6 +1,6 @@
 # Expanded tools for Google ADK
 
-From the repository root, run `python -m pip install -e '.[models,webhooks]'` to include model adapters and webhook verification.
+Run `python -m pip install --upgrade 'scrapeless-google-adk[models,webhooks]'` to include model adapters and webhook verification.
 Set `SCRAPELESS_API_KEY` in the process that runs ADK. Direct tool calls use Scrapeless credits.
 An agent also needs credentials for a model that supports tool calling.
 

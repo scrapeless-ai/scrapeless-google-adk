@@ -4,7 +4,7 @@
 
 # Scrapeless for Google ADK
 
-Give a Google ADK agent 20 Python tools across four Scrapeless products: Scraping API, Crawl, Web Unlocker and AI Scraper.
+Use 20 Python tools from Scraping API, Crawl, Web Unlocker and AI Scraper in a Google ADK agent.
 
 **[$5 free credits · No credit card required → Sign up](https://app.scrapeless.com/passport/register?utm_source=github&utm_medium=referral&utm_campaign=scrapeless-google-adk&utm_content=repository-readme)**
 
@@ -23,18 +23,18 @@ Give a Google ADK agent 20 Python tools across four Scrapeless products: Scrapin
 
 ## 📦 Installation
 
-The [PyPI package](https://pypi.org/project/scrapeless-google-adk/) has a different default tool set. To use the 20 tools in this checkout, run these commands from the repository root with Python 3.11 or later on macOS or Linux.
+Install [scrapeless-google-adk from PyPI](https://pypi.org/project/scrapeless-google-adk/) with Python 3.11 or later. On macOS or Linux, run these commands in a new directory.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e .
+python -m pip install --upgrade scrapeless-google-adk
 ```
 
 For additional model providers and AI Scraper webhook verification, install the optional dependencies.
 
 ```bash
-python -m pip install -e '.[models,webhooks]'
+python -m pip install --upgrade 'scrapeless-google-adk[models,webhooks]'
 ```
 
 See [expanded tool setup and permissions](docs/expanded-tools.md) for the Google Trends example, rendering options and AI Scraper callbacks.
@@ -137,7 +137,7 @@ From a repository checkout, you can also open an interactive session with `adk r
 
 ### Choose a model
 
-Keep the tool-capable model already configured in your ADK application. The example runner defaults to direct Gemini. For another provider, install the optional LiteLLM adapter with `python -m pip install -e '.[models]'`. Choose one row and replace `MODEL_ID` with a tool-capable model available to your account.
+Keep the tool-capable model already configured in your ADK application. The example runner defaults to direct Gemini. For another provider, install the optional LiteLLM adapter with `python -m pip install --upgrade 'scrapeless-google-adk[models]'`. Choose one row and replace `MODEL_ID` with a tool-capable model available to your account.
 
 | Route | ADK_MODEL | Additional key |
 | --- | --- | --- |
@@ -149,7 +149,7 @@ Keep the tool-capable model already configured in your ADK application. The exam
 For example, to use OpenAI, set these variables in place of the Gemini key. The selected provider receives the conversation and tool results and may charge for model use.
 
 ```bash
-python -m pip install -e '.[models]'
+python -m pip install --upgrade 'scrapeless-google-adk[models]'
 export ADK_MODEL="openai/gpt-4.1-mini"
 export OPENAI_API_KEY="YOUR_OPENAI_API_KEY"
 python -m scrapeless_google_adk.run_agent
