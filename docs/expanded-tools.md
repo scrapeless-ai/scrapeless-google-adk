@@ -56,7 +56,7 @@ Applications accepting untrusted users should also enforce their own destination
 - Both paths support `formats` such as `markdown`, `html`, `rawHtml`, `links`, `screenshot` and `screenshot@fullPage`. Use `only_main_content`, `wait_ms`, `timeout_ms`, `include_tags`, `exclude_tags`, public `headers_json` and `browser_country` to control retrieval. A nonzero page timeout must exceed the wait. Use `session_name`, `session_ttl` (60 to 900 seconds) and `session_recording` for browser sessions. Recording requires host permission in the built-in agent.
 - A site crawl also accepts `max_discovery_depth`, `allow_backward_links`, `ignore_sitemap`, `deduplicate_similar_urls`, `ignore_query_parameters`, `regex_on_full_url` and `delay`. The agent needs `SCRAPELESS_EXTERNAL_LINKS=1` in the host and `allow_external_links=True` on the call to follow external links. Limit crawls to authorized destinations. Inspect the returned pages even when a task reports completion.
 - For Web Unlocker, choose `scrape_markdown`, `scrape_html`, `scrape_plaintext` or `scrape_screenshot`. HTML and Markdown accept `js_render`. Text tools accept `country`, `redirect` and non-sensitive `headers_json`. The agent allows GET. Direct callers can select POST.
-- `google_page` reads a supplied Google Maps, Hotels, Flights or Scholar URL through Web Unlocker. It returns page text where available. Verify the requested content before relying on the result. It provides no structured maps, hotel, fare or paper data.
+- `google_page` reads a Google Maps, Google Hotels or Google Flights URL through Web Unlocker. It returns page text when available. Check the text for the information you requested. The tool does not return structured map, hotel or fare data.
 
 ### Extract a rendered element
 
