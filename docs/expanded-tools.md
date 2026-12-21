@@ -73,27 +73,71 @@ deliveries by message ID. The application hosts the endpoint and holds the secre
 
 ## Browser and proxy
 
-Install the browser extra. Call the same `browser_session` tool in sequence.
+Install the browser extra. Call one `browser_session()` tool in sequence.
 Start with `open`, then `goto` with a user-supplied URL. Use `text`, `html`,
 `snapshot`, `screenshot`, `scroll`, `wait`, `wait_for`, `back` or `forward`.
 Always call `close` in a cleanup block. Use one tool instance per direct caller
 when passing `tool_context=None`. ADK sessions use separate connections.
 
-The built-in agent requires `SCRAPELESS_BROWSER_INTERACTIONS=1` for `click`,
-`fill` and `press`. To opt into recording for dashboard replay, enable
-`SCRAPELESS_RECORDING=1` and request `record=true` at open. Supply approved
-profile IDs in `SCRAPELESS_PROFILE_IDS` as a comma-separated list.
-The `live` action saves the private viewing URL locally. Protect recordings,
-artifacts and profile access. Remove files when finished. The artifact directory
-defaults to `outputs/artifacts` and accepts an override via `SCRAPELESS_ARTIFACT_DIR`.
+### Verify a proxy
 
-Use the dashboard gateway, username and password for each channel as shown
-in [.env.example](../.env.example). The host must export the variables.
-`proxy_config` checks configuration only. To use a proxy, pass `proxy_type`
-at browser open or use `scrapeless_google_adk.platform.proxy_url` in trusted
-application code. Channels are `residential`, `isp`, `datacenter` and `ipv6`.
-Residential overrides include `country`, `state`, `city`, `minutes` and `session_id`.
-Keep connection strings out of prompts and logs.
+Set the gateway, username and password from your dashboard as shown in
+[.env.example](../.env.example). Export the settings in the host process.
+For the official CLI channel format you may instead set
+`SCRAPELESS_PROXY_REGION` to `ap`, `us` or `eu` and supply your Scrapeless API
+key. This opt-in mode uses a US target and a ten-minute session by default.
+Complete channel settings take priority. Partial settings fail validation.
+Static ISP requires separately assigned credentials.
+
+From the checkout, run the [proxy check](../examples/check_proxy.py). The first
+command tests HTTPS through the selected channel. The second opens a real
+browser. Both use traffic and the second also consumes browser time.
+
+```bash
+python examples/check_proxy.py residential
+python examples/check_proxy.py datacenter --browser
+```
+
+- `proxy_config(kind, verify=True)` as tool arguments tests an HTTPS request through the selected proxy. The default `verify=False` only validates local settings. Check `status`, `network_tested` and `ip_version`.
+- For the remote browser, pass `proxy_type` at `open`. Select `residential`, `datacenter`, `ipv6` or `isp`. The tool checks the host and browser against ipify using the same proxy credentials. It rejects redirects, non-public addresses, mismatched exits and IPv4 results for IPv6. It closes an unverified session before visiting the requested page. Never retry a failed proxy request without the proxy.
+- Choose a sticky session. Rotating channels can change exits between checks. Verification applies at open. It cannot guarantee an unchanged address after rotation or expiry. Independent IP ownership classification is outside the check.
+- The CLI-style IPv6 route did not return a verified IPv6 exit during testing. Static ISP needs an assigned resource. The browser service may require subscription access for custom proxies.
+- For a residential channel, optional overrides include `country`, `state`, `city`, `minutes` and `session_id`. Keep credentials and connection URLs out of prompts. Use `platform.proxy_url` only in trusted application code.
+
+### Session controls
+
+| Feature | Setup and behavior |
+| --- | --- |
+| Duration | Set `ttl` in seconds at open. This integration accepts 60 to 900 and defaults to 180. |
+| Interaction | Enable `SCRAPELESS_BROWSER_INTERACTIONS=1` for click, fill and press in the built-in agent. |
+| Profiles | Set `SCRAPELESS_PROFILE_IDS` and choose `profile_id`. To save changes, allow `SCRAPELESS_PROFILE_PERSIST=1` and set `persist_profile=True`. |
+| Browser settings | Define `SCRAPELESS_FINGERPRINTS` as a JSON object of named presets. Pass a preset name in `fingerprint`. The host controls platform, user agent, display size and locale. Arbitrary browser switches are excluded. |
+| Extensions | List trusted installed IDs in `SCRAPELESS_EXTENSION_IDS` and pass an array in `extension_ids`. For upload or update, the host maps archive names to approved local ZIP files using `SCRAPELESS_EXTENSION_FILES`. Only enable specific account operations below. |
+| Live view | Call `live`. Open the private text file under `SCRAPELESS_ARTIFACT_DIR` (default `outputs/artifacts`) while the session is active. |
+| Recording | Enable `SCRAPELESS_RECORDING=1` and open with `record=True`. After close, look up `session_name` in Scrapeless session history for cloud replay. |
+| Local playback | Enable `SCRAPELESS_LOCAL_TRACE=1` and request `local_trace=True` at open. Call `replay` to stop and save the trace, or collect the ZIP on close. Open it locally with `playwright show-trace outputs/artifacts/FILE.zip`. |
+| Diagnostics | Call `devtools` for recent console levels, errors and network metadata. Pass `selector` to inspect tag, dimensions and visibility. Raw log text, request headers and bodies are excluded. |
+
+Traces may contain sensitive information, including page data and network
+requests. Use public test pages, protect artifacts and delete them when done.
+The built-in agent reads the environment settings above. For direct Python
+calls, pass `fingerprints`, `allowed_extensions`, `allow_local_trace` and
+`allow_mfa` to the browser tool constructor as appropriate.
+
+### Manual MFA
+
+Enable `SCRAPELESS_MFA=1` for a trusted interactive host. Keep both recording
+options off. Call `mfa` at the challenge to create a private live link. A human
+completes the challenge on the original site. Never send a verification code to
+the model. While waiting, the tool only permits `mfa_wait` and `close`.
+
+In an interactive terminal the operator types `done` after completing the
+challenge. In an embedded application, a trusted callback calls
+`await tool.confirm_mfa(app_name, user_id, session_id)` for the same ADK session.
+For a single direct caller using `tool_context=None`, call
+`await tool.confirm_mfa()`. Only a confirmation flag is sent. Use `mfa_wait`
+with `seconds=60` to receive it. Separately verify the expected page state.
+An operator confirmation alone cannot establish that sign-in succeeded.
 
 ## Optional account operations
 
@@ -110,6 +154,7 @@ Use the group and operation together, such as `dataset.items`. Lists support
 
 | Group | Operations and additional inputs |
 | --- | --- |
+| extension | `list`, `get` (id), `upload` (archive, name), `update` (id, archive, name), `delete` (id) |
 | session | `list`, `live` (id) |
 | profile | `list`, `get`, `create` (name), `delete` |
 | actor | `run` (input, optional options), `runs`, `status` (run_id), `abort` (run_id), `build`, `build_status` and `abort_build` (build_id) |

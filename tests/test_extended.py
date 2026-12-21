@@ -274,7 +274,7 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
         request.return_value = {"data": {"name": "demo", "password": "secret"}}
         object_call.return_value = {"uploaded": True}
         ops = platform._operations(client("test-key"), {})
-        self.assertEqual(len(ops), 47)
+        self.assertEqual(len(ops), 52)
         disabled = sc.account_action()
         self.assertEqual(
             (await call(disabled, operation="dataset.delete"))["status"], "error"
@@ -302,6 +302,8 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
         )
         os.environ["SCRAPELESS_ARTIFACT_DIR"] = self.enterContext(TemporaryDirectory())
         for op in ops:
+            if op.startswith("extension."):
+                continue  # Covered separately with real multipart encoding and local ZIP fixtures.
             if op.startswith("session."):
                 request.return_value = {
                     "status": 200,

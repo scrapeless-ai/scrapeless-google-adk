@@ -212,9 +212,9 @@ Each tool returns a Python dictionary with `status` set to `success`, `pending` 
 | Source jobs | `source_result()` | Resume Trends, vertical, Amazon and TikTok jobs with the original ID and limit. |
 | Crawl | `scrape_start()`, `scrape_result()`, `crawl_cancel()` | Read one URL or a batch. Preserve the batch flag. Cancellation applies to a site crawl only. |
 | Web Unlocker | `scrape_screenshot()`, `google_page()` | Save a PNG locally or request Google specialist page text where available. |
-| Agent Browser | `browser_session()` | Open a remote browser, navigate, read and close it. Requires the browser extra. |
-| Proxy | `proxy_config()` | Validate a host-configured channel locally. No connection is made by this check. |
-| Optional account access | `account_action()` | Allow individual profile, session, actor and storage operations. Disabled by default. |
+| Agent Browser | `browser_session()` | Open a remote session, verify a selected proxy, navigate, inspect, capture and close. See [browser options and handoff](docs/expanded-tools.md#browser-and-proxy). |
+| Proxy | `proxy_config()` | Check settings locally or use `verify=True` for an HTTPS exit check. See the [proxy example](examples/check_proxy.py). |
+| Optional account access | `account_action()` | Allow individual extension, profile, session, actor and storage operations. Disabled by default. |
 
 `web_search()` is an alias of `google_search()`. Both register as `google_search`. Choose one.
 

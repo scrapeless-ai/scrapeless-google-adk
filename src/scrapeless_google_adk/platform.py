@@ -1,13 +1,17 @@
 """Account actions use an explicit, application-owned permission list."""
 
 import asyncio
+import ipaddress
 import json
 import os
 import re
 import secrets
+import zipfile
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import quote, urlsplit
 
+import requests
 from google.adk.tools import FunctionTool
 from requests import RequestException
 from scrapeless import ScrapelessError
@@ -33,6 +37,8 @@ def proxy_url(
     city: str = "",
     minutes: int = 0,
     session_id: str = "",
+    *,
+    api_key: str | None = None,
 ) -> str:
     """Return a connection URL to the host application only. Never send it to an LLM."""
     if kind not in ("residential", "isp", "datacenter", "ipv6"):
@@ -41,6 +47,19 @@ def proxy_url(
     gateway, user, password = (
         os.getenv(prefix + k, "") for k in ("GATEWAY", "USERNAME", "PASSWORD")
     )
+    # Explicit opt-in to the same gateway syntax as the official CLI.
+    # Never send an account API key to an arbitrary gateway.
+    region = os.getenv("SCRAPELESS_PROXY_REGION", "")
+    if (
+        not any((gateway, user, password))
+        and region in ("ap", "us", "eu")
+        and kind != "isp"
+    ):
+        gateway = f"gw-{region}.scrapeless.io:8789"
+        password = (
+            api_key or os.getenv("SCRAPELESS_API_KEY") or os.getenv("SCRAPELESS_KEY")
+        )
+        user = f"CHANNEL-proxy.{kind}-country_{country.upper() or 'US'}-r_{minutes or 10}m-s_{session_id or secrets.token_hex(6)}"
     if (
         not user
         or not password
@@ -56,19 +75,58 @@ def proxy_url(
     if country and not re.fullmatch("[A-Za-z]{2}", country):
         raise ValueError("Invalid country.")
     if country or state or city or minutes or session_id:
-        if kind != "residential":
-            raise ValueError("Use the full dashboard username for this channel.")
-        user = re.split(r"-(?:country|state|city|r|s)_", user)[0]
-        for name, value in (
-            ("country", country.upper()),
-            ("state", state),
-            ("city", city),
-            ("r", str(minutes) + "m"),
-            ("s", session_id or secrets.token_hex(6)),
+        if kind == "isp" or (
+            kind != "residential" and not user.startswith(f"CHANNEL-proxy.{kind}-")
         ):
-            if value:
-                user += f"-{name}_{value}"
+            raise ValueError("Use the full dashboard username for this channel.")
+        base = re.split(r"-(?:country|state|city|r|s)_", user)[0]
+        existing = dict(re.findall(r"-(country|state|city|r|s)_([^-]+)", user))
+        changed = country and country.upper() != existing.get("country")
+        options = {
+            "country": country.upper() or existing.get("country"),
+            "state": state or (None if changed else existing.get("state")),
+            "city": city or (None if changed or state else existing.get("city")),
+            "r": f"{minutes}m" if minutes else existing.get("r", "10m"),
+            "s": session_id or existing.get("s") or secrets.token_hex(6),
+        }
+        user = base + "".join(f"-{key}_{val}" for key, val in options.items() if val)
     return f"http://{quote(user, safe='')}:{quote(password, safe='')}@{gateway}"
+
+
+def exit_endpoint(kind):
+    return (
+        "https://api6.ipify.org?format=json"
+        if kind == "ipv6"
+        else "https://api64.ipify.org?format=json"
+    )
+
+
+def parse_exit(kind, data):
+    if not isinstance(data, dict) or not isinstance(data.get("ip"), str):
+        raise TypeError("Missing proxy exit.")
+    ip = ipaddress.ip_address(data["ip"])
+    if (
+        not ip.is_global
+        or ip.is_multicast
+        or (kind == "ipv6" and (ip.version != 6 or ip.ipv4_mapped))
+    ):
+        raise ValueError("Unexpected proxy exit.")
+    return ip
+
+
+def proxy_exit(kind, address):
+    with requests.Session() as session:
+        session.trust_env = False
+        r = session.get(
+            exit_endpoint(kind),
+            proxies={"https": address},
+            timeout=(10, 15),
+            headers={"Cache-Control": "no-cache"},
+            allow_redirects=False,
+        )
+        if r.status_code != 200:
+            raise ValueError("Proxy probe failed.")
+        return parse_exit(kind, r.json())
 
 
 def proxy_config(*, api_key=None):
@@ -79,18 +137,36 @@ def proxy_config(*, api_key=None):
         city: str = "",
         minutes: int = 0,
         session_id: str = "",
+        verify: bool = False,
     ) -> dict:
-        """Validate a configured residential, isp, datacenter or ipv6 channel. Credentials stay in the host."""
+        """Check residential, isp, datacenter or ipv6 settings. Use verify=true for an actual HTTPS exit check via ipify. Credentials and IPs stay private."""
         try:
-            proxy_url(kind, country, state, city, minutes, session_id)
+            address = proxy_url(
+                kind, country, state, city, minutes, session_id, api_key=api_key
+            )
         except ValueError:
             return error("Check the channel configuration and options.")
-        return {
+        result = {
             "status": "success",
             "configured": True,
             "kind": kind,
-            "network_tested": False,
+            "network_tested": verify,
         }
+        if verify:
+            try:
+                result["ip_version"] = (
+                    await asyncio.to_thread(proxy_exit, kind, address)
+                ).version
+            except (RequestException, ValueError, TypeError):
+                return {
+                    **result,
+                    **error(
+                        "No verified IPv6 exit."
+                        if kind == "ipv6"
+                        else "The configured proxy failed the HTTPS exit check."
+                    ),
+                }
+        return result
 
     return FunctionTool(proxy_config)
 
@@ -125,7 +201,41 @@ def _safe(data):
     return data
 
 
-def _operations(c, p):
+def _extension_file(service, files, params, extension_id=None):
+    # Trusted host aliases only. Never accept a filesystem path from tool arguments.
+    path = Path(files[params["archive"]])
+    if path.suffix.lower() != ".zip" or not zipfile.is_zipfile(path):
+        raise ValueError
+    name = params["name"]
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError
+    with path.open("rb") as data:
+        res = requests.request(
+            "PUT" if extension_id else "POST",
+            f"{service.base_url}/browser/extensions/{extension_id or 'upload'}",
+            headers={"x-api-token": service.api_key},
+            files={"file": (path.name, data, "application/zip")},
+            data={"name": name},
+            timeout=45,
+            allow_redirects=False,
+        )
+    if not 200 <= res.status_code < 300:
+        raise ValueError
+    body = res.json()
+    if (
+        not isinstance(body, dict)
+        or body.get("error")
+        or body.get("success") is False
+        or body.get("code") not in (None, 0, 200)
+    ):
+        raise ValueError
+    obj = body.get("data", body)
+    if not isinstance(obj, dict) or not valid_id(obj.get("extensionId", extension_id)):
+        raise ValueError
+    return {"extensionId": obj.get("extensionId", extension_id)}
+
+
+def _operations(c, p, extension_files=None):
     # Only explicitly enumerated operations. No file path or SDK method is supplied by a model.
     a = c.actor
     d, k, o, q = c.storage.dataset, c.storage.kv, c.storage.object, c.storage.queue
@@ -166,7 +276,46 @@ def _operations(c, p):
             raise ValueError
         return save_capture(link.encode(), "txt")
 
+    def extension(path, method="GET"):
+        response = c.browser.extension.request(
+            "/browser/extensions/" + path,
+            method,
+            additional_headers={"x-api-token": f.api_key},
+            response_with_status=True,
+        )
+        if response["status"] not in (200, 204):
+            raise ValueError
+        data = response["data"]
+        if method == "DELETE" and response["status"] == 204:
+            return {"deleted": True}
+        if isinstance(data, dict):
+            if (
+                data.get("error")
+                or data.get("success") is False
+                or data.get("code") not in (None, 0, 200)
+            ):
+                raise ValueError
+            data = data.get("data", data)
+        if path == "list" and not isinstance(data, list):
+            raise ValueError
+        if (
+            method == "GET"
+            and path != "list"
+            and (not isinstance(data, dict) or data.get("extensionId") != path)
+        ):
+            raise ValueError
+        return data
+
     return {
+        "extension.list": lambda: extension("list"),
+        "extension.get": lambda: extension(ident()),
+        "extension.delete": lambda: extension(ident(), "DELETE"),
+        "extension.upload": lambda: _extension_file(
+            c.browser.extension, extension_files or {}, p
+        ),
+        "extension.update": lambda: _extension_file(
+            c.browser.extension, extension_files or {}, p, ident()
+        ),
         "session.list": sessions,
         "session.live": lambda: sessions(True),
         "profile.list": lambda: f.list(
@@ -245,8 +394,6 @@ def _operations(c, p):
 
 def _object(service, bucket, name, text=None):
     # SDK file upload serializes a file object as JSON. Use multipart for the same endpoint.
-    import requests
-
     endpoint = f"{service.base_url}{service.base_path}/buckets/{bucket}/"
     kwargs = {
         "headers": {"X-API-Key": service.api_key},
@@ -272,7 +419,7 @@ def _object(service, bucket, name, text=None):
     return save_capture(r.content, "bin")
 
 
-def account_action(*, api_key=None, allowed=None):
+def account_action(*, api_key=None, allowed=None, extension_files=None):
     c = client(api_key)
     enabled = frozenset(allowed or ())
     if enabled - set(_operations(c, {})):
@@ -286,7 +433,7 @@ def account_action(*, api_key=None, allowed=None):
             params = json.loads(parameters_json)
             if not isinstance(params, dict):
                 return error("Expected a JSON object.")
-            fn = _operations(c, params)[operation]
+            fn = _operations(c, params, extension_files)[operation]
             data = await asyncio.to_thread(fn)
             if (
                 data is None

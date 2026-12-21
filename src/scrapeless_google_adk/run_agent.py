@@ -139,10 +139,28 @@ async def inspect_events(events, prompt, folder, *, required=()):
                     or data.get("data")
                     or data.get("artifact")
                 )
+                if args.get("action") == "open" and args.get("proxy_type"):
+                    usable = (
+                        usable
+                        and data.get("exit_verified") is True
+                        and data.get("proxy_type") == args["proxy_type"]
+                    )
+                if args.get("action") == "mfa_wait":
+                    usable = usable and data.get("operator_confirmed") is True
             elif name == "crawl_cancel":
                 usable = data.get("cancelled") and task_id == args.get("task_id")
             elif name == "proxy_config":
-                usable = data.get("configured") is True
+                usable = data.get("configured") is True and data.get(
+                    "kind"
+                ) == args.get("kind")
+                if args.get("verify"):
+                    usable = (
+                        usable
+                        and data.get("network_tested") is True
+                        and data.get("ip_version") in (4, 6)
+                    )
+                    if args.get("kind") == "ipv6":
+                        usable = usable and data.get("ip_version") == 6
             elif name == "account_action":
                 usable = (
                     data.get("operation") == args.get("operation") and "data" in data
