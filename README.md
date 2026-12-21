@@ -210,7 +210,7 @@ Each tool returns a Python dictionary with `status` set to `success`, `pending` 
 | Web Unlocker | `scrape_markdown()`, `scrape_html()`, `scrape_plaintext()` | Supply `url` and optional `max_chars` (default 8,000, maximum 50,000). Inspect `markdown`, `html` or `plaintext`, `url` and `truncated`. HTML requests skip JavaScript rendering by default. |
 | AI Scraper | `ai_scraper_start()`, `ai_scraper_result()` | Choose an `engine` (default `chatgpt`), send a public `prompt` and check by `task_id`. Read `answer` and `truncated`. An answer is generated text, not a verified source. |
 | Scraping API | `google_vertical()`, `google_trends()` | Choose a search mode or Trends data type. Inspect `data` and `truncated`. |
-| Scraping API | `amazon_scrape()`, `tiktok_scrape()` | Choose an operation and supply a public identifier, URL or query. |
+| Scraping API | `amazon_scrape()`, `tiktok_scrape()` | For Amazon, supply a URL or query. For TikTok, use `user_detail` for public profiles or `user_work` for video lists. |
 | Scraping API | `source_result()` | Resume Trends, vertical, Amazon and TikTok jobs with the original ID and limit. |
 | Crawl | `scrape_start()`, `scrape_result()`, `crawl_cancel()` | Read one URL or a batch. Preserve the batch flag. Cancellation applies to a site crawl only. |
 | Web Unlocker | `scrape_screenshot()`, `google_page()` | Save a PNG or JPEG locally or request Google specialist page text where available. |

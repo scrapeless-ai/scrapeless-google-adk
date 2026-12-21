@@ -38,7 +38,7 @@ pending. Starting another request can incur another charge.
 | `google_trends` | Set `data_type` to `interest_over_time`, `interest_by_subregion`, `compared_breakdown_by_region`, `related_queries`, `autocomplete` or `trending_now`. For comparison, use a comma-separated query. For current trends, supply `geo` and `hours`. |
 | `google_vertical` | Supply a query and choose `images`, `local`, `videos`, `web`, `jobs`, `news` or `short_videos` for `mode`. Use `google_search` for ordinary organic results and `shopping_search` for listings. |
 | `amazon_scrape` | For `product` or `seller`, supply `url`. For `keywords` or `rufus`, supply `keywords` and an optional marketplace suffix in `domain`. |
-| `tiktok_scrape` | Use `user_detail` with a username, `user_work` with a public `sec_uid`, or `shop_page` with a product ID and matching `region`. Pass the value in `identifier`. |
+| `tiktok_scrape` | For a public profile, set `operation` to `user_detail` and pass the username in `identifier`. For a video list, use `user_work` and pass the public `sec_uid` in `identifier`. |
 
 Google Search, Shopping and vertical searches accept `tbs` (for example, `qdr:w` for a week) and either a plain `location` or an encoded `uule`. For Amazon keyword search, set `department` to the marketplace alias. For TikTok `user_work`, supply the cursor as a string and `count` as a positive integer. The default initial cursor is `"0"`. A response may omit the next cursor. Keep post IDs to remove duplicates. The separate `limit` caps returned lists locally.
 
