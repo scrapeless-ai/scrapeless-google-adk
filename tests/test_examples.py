@@ -67,10 +67,16 @@ class ExampleTests(unittest.IsolatedAsyncioTestCase):
             (
                 "scrape_result",
                 {"task_id": "id", "batch": True},
-                {**done, "pages": [{"url": urls[0], "markdown": "ok"}]},
+                {**done, "pages": [{"url": url, "markdown": "ok"} for url in urls]},
             ),
         ]
         await run_agent.inspect_events(events(turns, "done"), "run", None)
+        for missing in ([], [{"url": "https://example.net/", "markdown": "Other"}]):
+            incomplete = turns.copy()
+            pages = [{"url": urls[0], "markdown": "ok"}, *missing]
+            incomplete[3] = ("scrape_result", turns[3][1], {**done, "pages": pages})
+            with self.assertRaisesRegex(ValueError, "no usable evidence"):
+                await run_agent.inspect_events(events(incomplete, "done"), "run", None)
         for index, args in (
             (1, {"task_id": "other"}),
             (3, {"task_id": "id", "batch": False}),

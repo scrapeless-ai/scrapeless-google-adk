@@ -123,7 +123,7 @@ Run `python -m scrapeless_google_adk.run_agent "YOUR_PROMPT"` with one of these 
 | Product | Prompt | What to check |
 | --- | --- | --- |
 | Scraping API | Search Google Shopping for travel backpack 30L in the US. Show three titles, prices and links. | Match each price to its listing. |
-| Crawl | Crawl https://example.com/ with a limit of one page. Check the task and summarize the page. | A pending task should finish through `crawl_result` with the same ID. |
+| Crawl | Use scrape_start for https://www.iana.org/help/example-domains and check the task with scrape_result. Return the heading. | Check for the heading "Example Domains" and the original task ID. |
 | Web Unlocker | Read https://example.net/ as HTML and report the page title. | Look for `scrape_html: success` and the title "Example Domain". |
 | AI Scraper | Use AI Scraper to ask ChatGPT what 12 plus 15 is. Check the task if pending and quote the answer. | Look for `ai_scraper_start`, then `ai_scraper_result` if pending, and the answer 27. |
 
@@ -160,8 +160,8 @@ python -m scrapeless_google_adk.run_agent
 For a custom question, repeat `--require-tool` for each mandatory tool. The runner accepts the enabled tool names. It exits with an error if a required tool is skipped, a call fails, a task stays pending, or the results lack usable evidence. For example, to check one authorized page with Crawl, run the following command.
 
 ```bash
-python -m scrapeless_google_adk.run_agent --require-tool crawl_start --require-tool crawl_result \
-  "Crawl https://example.com/ with limit 1. Check the task and summarize the page."
+python -m scrapeless_google_adk.run_agent --require-tool scrape_start --require-tool scrape_result \
+  "Use scrape_start for https://www.iana.org/help/example-domains and check the task with scrape_result. Return the heading."
 ```
 
 The runner matches each result to its original task ID and service in the same run. For a pending crawl, batch, source or AI Scraper job, the agent can check the same ID up to twelve more times, five seconds apart. If it stays pending, keep the printed ID and use the corresponding Python result tool. Rerunning the original prompt may start a new job. Only require a result tool if you expect a separate lookup. AI Scraper and searches can return results immediately.
@@ -240,20 +240,20 @@ Inspect `results` for titles, links and listed prices. A missing price is unknow
 
 ```python
 import asyncio
-from scrapeless_google_adk import crawl_result, crawl_start
+from scrapeless_google_adk import scrape_result, scrape_start
 
-job = asyncio.run(crawl_start().run_async(
-    args={"url": "https://example.com/", "limit": 1}, tool_context=None
+job = asyncio.run(scrape_start().run_async(
+    args={"urls": ["https://www.iana.org/help/example-domains"]}, tool_context=None
 ))
 print(job)
 if job["status"] == "pending":
     task_id = job["task_id"]
-    print(asyncio.run(crawl_result().run_async(
-        args={"task_id": task_id}, tool_context=None
+    print(asyncio.run(scrape_result().run_async(
+        args={"task_id": task_id, "batch": job["batch"]}, tool_context=None
     )))
 ```
 
-Keep the printed ID. The first check may still be pending. On success, inspect `pages`, source URLs and Markdown for the expected content.
+Keep the printed ID. The first check may still be pending. On success, inspect `pages`, source URLs and Markdown for the expected content. Use `crawl_start` and `crawl_result` for site discovery. A completed job with no usable pages returns an error.
 
 ### Web Unlocker
 

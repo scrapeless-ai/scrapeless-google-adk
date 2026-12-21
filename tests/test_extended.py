@@ -200,7 +200,14 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
             (await call(sc.google_page(), url=maps, max_chars=3))["status"], "error"
         )
         fn.return_value = '{"statusCode":500,"message":"Page failed"}'
-        self.assertEqual((await call(tool, url=url))["status"], "error")
+        self.assertIn("500", (await call(tool, url=url))["error"])
+        factory.return_value.universal.scrape.return_value = (
+            "<html><title>Verifying...</title><h1>Verifying your request...</h1>"
+            "<p>Please wait while we verify your session.</p></html>"
+        )
+        self.assertIn(
+            "verification page", (await call(sc.scrape_html(), url=url))["error"]
+        )
 
     @patch("scrapeless_google_adk.sources.client")
     async def test_source_dispatch(self, factory):
@@ -334,6 +341,45 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
         )
 
     @patch("scrapeless_google_adk.jobs.client")
+    async def test_empty_job_diagnostics_are_read_only_and_redacted(self, factory):
+        from scrapeless import ScrapelessError
+
+        service = factory.return_value.scraping_crawl
+        job = {
+            "status": "completed",
+            "success": True,
+            "error": None,
+            "completed": 2,
+            "total": 2,
+            "data": [],
+        }
+        service.crawl.check_crawl_status.return_value = NS(**job)
+        service.crawl.request.return_value = {"errors": [{"error": "timeout private"}]}
+        r = await call(sc.crawl_result(), task_id="job")
+        service.crawl.request.assert_called_once_with(
+            "/api/v1/crawler/crawl/job/errors", "GET"
+        )
+        self.assertEqual(r["status"], "error")
+        self.assertIn("timed out", r["error"])
+        self.assertNotIn("private", str(r))
+        service.scrape.check_batch_scrape_status.return_value = job
+        service.scrape.request.side_effect = ScrapelessError("private")
+        r = await call(sc.scrape_result(), task_id="job", batch=True)
+        service.scrape.request.assert_called_once_with(
+            "/api/v1/crawler/scrape/batch/job/errors", "GET"
+        )
+        self.assertEqual(r["status"], "error")
+        self.assertEqual(r["completed"], 2)
+        self.assertNotIn("private", str(r))
+        service.scrape.check_scrape_status.return_value = {
+            "status": "failed",
+            "error": "All scraping engines failed! private",
+        }
+        r = await call(sc.scrape_result(), task_id="job")
+        self.assertIn("engines failed", r["error"])
+        self.assertNotIn("private", str(r))
+
+    @patch("scrapeless_google_adk.jobs.client")
     async def test_scrape_batch_and_cancellation(self, factory):
         service = factory.return_value.scraping_crawl
         urls = ["https://example.org/", "https://example.com/"]
@@ -352,6 +398,7 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(method, "POST")
         service.scrape.check_batch_scrape_status.return_value = {
             "status": "completed",
+            "total": 2,
             "data": [
                 {"html": "<p>ok</p>", "url": urls[0]},
                 {"error": "bad", "html": "invalid"},
@@ -359,6 +406,7 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
         }
         r = await call(sc.scrape_result(), task_id="A", batch=True)
         self.assertEqual(len(r["pages"]), 1)
+        self.assertTrue(r["partial"])
         service.crawl.request.return_value = {"id": "B", "success": True}
         await call(
             sc.crawl_start(),
@@ -500,6 +548,7 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
             "error"
         ]
         self.assertNotIn("API key", message)
+        self.assertIn("HTTP 400", message)
         self.assertIn(
             "503", request_error(ScrapelessError("failed with status 503"))["error"]
         )

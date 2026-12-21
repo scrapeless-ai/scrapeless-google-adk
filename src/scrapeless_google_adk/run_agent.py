@@ -151,16 +151,20 @@ async def inspect_events(events, prompt, folder, *, required=()):
             elif RESULT_TOOL.get(name) == "source_result":
                 usable = bool(data.get("data"))
             elif name in ("crawl_start", "scrape_start"):
-                usable = any(
-                    http_link(page.get("url"))
+                evidence = {
+                    page["url"]
+                    for page in data.get("pages") or []
+                    if isinstance(page, dict)
+                    and http_link(page.get("url"))
                     and any(
                         (isinstance(page.get(k), str) and page[k].strip())
                         or (k == "links" and isinstance(page.get(k), list) and page[k])
                         for k in (args.get("formats") or ["markdown"])
                     )
-                    for page in data.get("pages") or []
-                    if isinstance(page, dict)
-                )
+                }
+                usable = bool(evidence) and not data.get("partial")
+                if name == "scrape_start" and len(args.get("urls", [])) > 1:
+                    usable = usable and set(args["urls"]).issubset(evidence)
             elif name == "ai_scraper_start":
                 text = data.get("answer")
                 usable = valid_id(task_id) and isinstance(text, str) and text.strip()

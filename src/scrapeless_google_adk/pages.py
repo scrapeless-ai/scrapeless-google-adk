@@ -167,11 +167,12 @@ async def _read(
             payload = json.loads(text)
         except ValueError:
             payload = None
-        if isinstance(payload, dict) and (
-            payload.get("error")
-            or str(payload.get("statusCode", "")).startswith(("4", "5"))
-        ):
-            return error("The page contained a service error.")
+        if isinstance(payload, dict):
+            code = str(payload.get("statusCode", ""))
+            if re.fullmatch(r"[45][0-9]{2}", code):
+                return error(f"Web Unlocker returned a page error (statusCode {code}).")
+            if payload.get("error") or code.startswith(("4", "5")):
+                return error("The page contained a service error.")
     if (
         text.strip()
         .lower()
@@ -180,12 +181,19 @@ async def _read(
         )
     ):
         return error("The page contained a service error.")
+    # A successful transport may contain only the verification interstitial.
+    lowered = text.lower()
+    if (
+        "verifying your request" in lowered
+        and "please wait while we verify your session" in lowered
+    ):
+        return error("The target returned a verification page instead of content.")
     # A repeated request for a different format can return the previous body.
     full_html = re.search(
         r"<(?:!doctype\s+html|html\b|body\b)", text[:1000], re.IGNORECASE
     )
     if (
-        "<p>page not available</p>" in text.lower()
+        "<p>page not available</p>" in lowered
         or (fmt in ("markdown", "plaintext") and full_html)
     ) or (fmt == "html" and not re.search(r"<[a-zA-Z][^>]*>", text)):
         return error(f"Unexpected page format. Expected {fmt}.")

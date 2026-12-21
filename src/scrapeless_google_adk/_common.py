@@ -84,6 +84,10 @@ def request_error(exc: ScrapelessError, task_id: str | None = None) -> dict:
         return error("Scrapeless request timed out.", task_id)
     if re.search(r"(?:^|status |http )40[13]\b", message) or "api key" in message:
         return error("Check the Scrapeless API key and product access.", task_id)
+    if re.search(r"(?:^|status |http )400\b", message):
+        return error(
+            "Scrapeless returned HTTP 400. Check the input and task status.", task_id
+        )
     return error(
         "Scrapeless request failed. Check access, quota and connectivity.", task_id
     )

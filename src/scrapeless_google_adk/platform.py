@@ -75,6 +75,7 @@ def _extension_file(service, files, params, extension_id=None):
             timeout=45,
             allow_redirects=False,
         )
+    res.raise_for_status()
     if not 200 <= res.status_code < 300:
         raise ValueError
     body = res.json()
@@ -311,6 +312,16 @@ def account_action(*, api_key=None, allowed=None, extension_files=None):
             return {"status": "success", "operation": operation, "data": safe}
         except ScrapelessError as exc:
             return request_error(exc)
+        except requests.HTTPError as exc:
+            if (
+                operation in ("extension.upload", "extension.update")
+                and exc.response is not None
+                and exc.response.status_code == 400
+            ):
+                return error(
+                    "Scrapeless rejected the extension upload (HTTP 400). Check the ZIP and manifest."
+                )
+            return error("Account operation failed. Check parameters and access.")
         except (
             RequestException,
             ValueError,

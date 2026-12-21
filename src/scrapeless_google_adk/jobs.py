@@ -120,6 +120,47 @@ def _pages(docs, max_chars):
     return pages
 
 
+def _failure_reason(detail):
+    # Only return known categories. Raw diagnostics can include private URLs.
+    if isinstance(detail, str):
+        message = detail.lower()
+        if message.startswith("all scraping engines failed"):
+            return "All Scrapeless scraping engines failed."
+        if message.startswith(("timeout", "timed out")):
+            return "The page fetch timed out."
+        if "includepaths/excludepaths" in message:
+            return "The service reported a path filter exclusion."
+    return None
+
+
+async def _empty_job(service, task_id, *, batch=False):
+    path = "scrape/batch" if batch else "crawl"
+    failure = error("Job completed without usable pages.", task_id)
+    # The SDK crawl error helper uses DELETE. Diagnostics must be read-only.
+    try:
+        report = await asyncio.to_thread(
+            service.request, f"/api/v1/crawler/{path}/{task_id}/errors", "GET"
+        )
+    except (ScrapelessError, ValueError):
+        return failure
+    if not isinstance(report, dict):
+        return failure
+    reasons = []
+    if report.get("robotsBlocked"):
+        reasons.append("The service reported a robots.txt restriction.")
+    entries = report.get("errors")
+    if isinstance(entries, list):
+        for entry in entries:
+            reason = (
+                _failure_reason(entry.get("error")) if isinstance(entry, dict) else None
+            )
+            if reason and reason not in reasons:
+                reasons.append(reason)
+    if reasons:
+        failure["error"] += " " + " ".join(reasons)
+    return failure
+
+
 def crawl_start(*, api_key: str | None = None) -> FunctionTool:
     service = client(api_key).scraping_crawl.crawl
 
@@ -235,7 +276,7 @@ def crawl_result(*, api_key: str | None = None) -> FunctionTool:
         except ScrapelessError as exc:
             return request_error(exc, task_id)
         if job.success is False or job.error:
-            return error("Crawl failed.", task_id)
+            return error(_failure_reason(job.error) or "Crawl failed.", task_id)
         counts = {"task_id": task_id, "completed": job.completed, "total": job.total}
         if job.status in {
             "active",
@@ -251,7 +292,7 @@ def crawl_result(*, api_key: str | None = None) -> FunctionTool:
             return error("Crawl stopped or returned an unexpected state.", task_id)
         pages = _pages((job.data or [])[:10], max_chars)
         if not pages:
-            return error("Crawl completed without usable pages.", task_id)
+            return {**counts, **await _empty_job(service, task_id)}
         return {"status": "success", **counts, "pages": pages}
 
     return FunctionTool(crawl_result)
@@ -328,8 +369,14 @@ def scrape_result(*, api_key=None):
             job = await query_task(fetch, task_id)
         except ScrapelessError as exc:
             return request_error(exc, task_id)
-        if not isinstance(job, dict) or job.get("error") or job.get("success") is False:
+        if not isinstance(job, dict):
             return error("Scrape failed.", task_id)
+        if (
+            job.get("error")
+            or job.get("success") is False
+            or job.get("status") == "failed"
+        ):
+            return error(_failure_reason(job.get("error")) or "Scrape failed.", task_id)
         if job.get("status") in (
             "active",
             "queued",
@@ -341,9 +388,18 @@ def scrape_result(*, api_key=None):
             return {"status": "pending", "batch": batch, "task_id": task_id}
         data = job.get("data")
         pages = _pages(data[:10] if isinstance(data, list) else [data], max_chars)
-        if job.get("status") not in ("completed", "success") or not pages:
+        if job.get("status") not in ("completed", "success"):
             return error("Missing completed pages.", task_id)
-        return {"status": "success", "task_id": task_id, "pages": pages, "batch": batch}
+        result = {"task_id": task_id, "batch": batch}
+        if batch:
+            result.update(completed=job.get("completed"), total=job.get("total"))
+        if not pages:
+            if batch:
+                return {**result, **await _empty_job(service, task_id, batch=True)}
+            return error("Scrape completed without a usable page.", task_id)
+        if batch and type(result["total"]) is int and len(pages) < result["total"]:
+            result["partial"] = True
+        return {"status": "success", **result, "pages": pages}
 
     return FunctionTool(scrape_result)
 
