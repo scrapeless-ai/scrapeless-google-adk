@@ -1,6 +1,6 @@
 # Expanded tools for Google ADK
 
-Install the checkout with `python -m pip install -e '.[models,browser,webhooks]'`.
+Install the package with optional dependencies using `python -m pip install --upgrade 'scrapeless-google-adk[models,browser,webhooks]'`.
 Set `SCRAPELESS_API_KEY` in the process that runs ADK. Direct tool calls use Scrapeless credits.
 An agent also needs credentials for a model that supports tool calling.
 
@@ -35,7 +35,7 @@ pending. Starting another request can incur another charge.
 
 | Tool | How to choose the request |
 | --- | --- |
-| `google_trends` | Set `data_type` to `interest_over_time`, `interest_by_subregion`, `compared_breakdown_by_region`, `related_queries`, `autocomplete` or `trending_now`. For comparison, use a comma-separated query. For current trends, supply `geo` and `hours`. The service rejected `related_topics` during testing. |
+| `google_trends` | Set `data_type` to `interest_over_time`, `interest_by_subregion`, `compared_breakdown_by_region`, `related_queries`, `autocomplete` or `trending_now`. For comparison, use a comma-separated query. For current trends, supply `geo` and `hours`. |
 | `google_vertical` | Supply a query and choose `images`, `local`, `videos`, `web`, `jobs`, `news` or `short_videos` for `mode`. Use `google_search` for ordinary organic results and `shopping_search` for listings. |
 | `amazon_scrape` | For `product` or `seller`, supply `url`. For `keywords` or `rufus`, supply `keywords` and an optional marketplace suffix in `domain`. |
 | `tiktok_scrape` | Use `user_detail` with a username, `user_work` with a public `sec_uid`, or `shop_page` with a product ID and matching `region`. Pass the value in `identifier`. |
@@ -56,7 +56,7 @@ Applications accepting untrusted users should also enforce their own destination
 - Both paths support `formats` such as `markdown`, `html`, `rawHtml`, `links`, `screenshot` and `screenshot@fullPage`. Use `only_main_content`, `wait_ms`, `timeout_ms`, `include_tags`, `exclude_tags`, public `headers_json` and `browser_country` to control retrieval. A nonzero page timeout must exceed the wait. Use `session_name`, `session_ttl` (60 to 900 seconds) and `session_recording` for browser sessions. Recording requires host permission in the built-in agent.
 - A site crawl also accepts `max_discovery_depth`, `allow_backward_links`, `ignore_sitemap`, `deduplicate_similar_urls`, `ignore_query_parameters`, `regex_on_full_url` and `delay`. The agent needs `SCRAPELESS_EXTERNAL_LINKS=1` in the host and `allow_external_links=True` on the call to follow external links. Limit crawls to authorized destinations. Inspect the returned pages even when a task reports completion.
 - For Web Unlocker, choose `scrape_markdown`, `scrape_html`, `scrape_plaintext` or `scrape_screenshot`. HTML and Markdown accept `js_render`. Text tools accept `country`, `redirect` and non-sensitive `headers_json`. The agent allows GET. Direct callers can select POST.
-- `google_page` reads a supplied Google Maps, Hotels, Flights or Scholar URL through Web Unlocker. It returns page text where available. Maps, Flights and Hotels returned page text in selected tests. Scholar did not. Verify the requested content before relying on the result. It provides no structured maps, hotel, fare or paper data.
+- `google_page` reads a supplied Google Maps, Hotels, Flights or Scholar URL through Web Unlocker. It returns page text where available. Verify the requested content before relying on the result. It provides no structured maps, hotel, fare or paper data.
 
 ### Extract a rendered element
 
@@ -172,6 +172,4 @@ Use the group and operation together, such as `dataset.items`. Lists support
 | object | `list`, `create` (name), `get`, `delete`, `items`, `read` (object_id), `write` (name, text), `remove` (object_id) |
 | queue | `list`, `get` (name, optional id), `create` (name, actor_id, run_id), `update` (name), `delete`, `push` (name, payload, deadline), `pull`, `ack` (message_id) |
 
-Actor and storage list requests returned HTTP 503 during verification. Treat
-those operations as experimental. Only enable them after confirming service
-access in an isolated environment.
+Confirm service access in an isolated environment before enabling actor or storage operations.

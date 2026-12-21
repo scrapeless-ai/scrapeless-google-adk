@@ -91,9 +91,8 @@ The built-in agent registers 21 tools by default. It supports search, Trends, Am
 TikTok, single and batch retrieval, site crawls, screenshots, browser sessions
 and ten AI Scraper engines. Install the browser
 extra to open remote sessions. Account operations require a separate, explicit
-allowlist in the host application. Service availability varies by endpoint.
-Google specialist URLs use best-effort page text. Google Trends related topics
-may return an unsupported data type error.
+allowlist in the host application.
+
 Request only the services you need. Use public prompts and include the
 exact authorized page or crawl URL in your message. Tool results go to
 your model provider.

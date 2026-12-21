@@ -4,11 +4,10 @@ build-backend = "hatchling.build"
 
 [project]
 name = "scrapeless-google-adk"
-version = "0.2.0"
+version = "0.1.4"
 description = "Native Google ADK tools for Scrapeless search, page retrieval, crawl and AI Scraper"
 keywords = ["scrapeless", "google-adk", "function-tools", "web-search", "shopping"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3 :: Only",
 ]

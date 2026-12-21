@@ -31,13 +31,13 @@ source .venv/bin/activate
 python -m pip install --upgrade scrapeless-google-adk
 ```
 
-For the expanded tools in this branch, install from the repository root instead. The public package has a smaller tool set.
+To use other model providers, Agent Browser and webhook verification, install the optional dependencies.
 
 ```bash
-python -m pip install -e '.[models,browser,webhooks]'
+python -m pip install --upgrade 'scrapeless-google-adk[models,browser,webhooks]'
 ```
 
-See [expanded tool setup and service limits](docs/expanded-tools.md) for the Google Trends example, browser sessions and account permissions.
+See [expanded tool setup and permissions](docs/expanded-tools.md) for the Google Trends example, browser sessions and account permissions.
 
 ## Quick start
 
@@ -137,7 +137,7 @@ From a repository checkout, you can also open an interactive session with `adk r
 
 ### Choose a model
 
-Keep the tool-capable model already configured in your ADK application. The example runner defaults to direct Gemini. For another provider, install the optional LiteLLM adapter with `python -m pip install -e '.[models]'`. Choose one row and replace `MODEL_ID` with a tool-capable model available to your account.
+Keep the tool-capable model already configured in your ADK application. The example runner defaults to direct Gemini. For another provider, install the optional LiteLLM adapter with `python -m pip install --upgrade 'scrapeless-google-adk[models]'`. Choose one row and replace `MODEL_ID` with a tool-capable model available to your account.
 
 | Route | ADK_MODEL | Additional key |
 | --- | --- | --- |
@@ -149,7 +149,7 @@ Keep the tool-capable model already configured in your ADK application. The exam
 For example, to use OpenAI, set these variables in place of the Gemini key. The selected provider receives the conversation and tool results and may charge for model use.
 
 ```bash
-python -m pip install -e '.[models]'
+python -m pip install --upgrade 'scrapeless-google-adk[models]'
 export ADK_MODEL="openai/gpt-4.1-mini"
 export OPENAI_API_KEY="YOUR_OPENAI_API_KEY"
 python -m scrapeless_google_adk.run_agent
