@@ -250,24 +250,6 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
         connect.side_effect = RuntimeError("sensitive connection")
         self.assertNotIn("sensitive", str(await action("b", "open")))
 
-    async def test_proxy_credentials_stay_local(self):
-        for kind in ("residential", "isp", "datacenter", "ipv6"):
-            prefix = "SCRAPELESS_PROXY_" + kind.upper() + "_"
-            os.environ.update(
-                {
-                    prefix + "USERNAME": "test",
-                    prefix + "PASSWORD": "very:secret",
-                    prefix + "GATEWAY": "example.org:8080",
-                }
-            )
-            r = await call(sc.proxy_config(), kind=kind)
-            self.assertFalse(r["network_tested"])
-            self.assertNotIn("secret", str(r))
-        self.assertIn(
-            "country_US-state_CA-city_LA-r_5m-s_demo",
-            platform.proxy_url("residential", "us", "CA", "LA", 5, "demo"),
-        )
-
     @patch("scrapeless.services.base.BaseService.request")
     @patch("scrapeless_google_adk.platform._object")
     async def test_account_sdk_dispatch_and_denial(self, object_call, request):
@@ -350,9 +332,9 @@ class ExpandedTools(unittest.IsolatedAsyncioTestCase):
                 NS(name=name), args, NS(user_content=NS(parts=[NS(text=message)]))
             )
 
-        self.assertEqual(len(make_tools()), 21)
+        self.assertEqual(len(make_tools()), 20)
         os.environ["SCRAPELESS_ACCOUNT_ACTIONS"] = "profile.list"
-        self.assertEqual(len(make_tools()), 22)
+        self.assertEqual(len(make_tools()), 21)
         args = {"operation": "dataset.delete", "parameters_json": '{"id":"x"}'}
         self.assertIsNone(check("account_action", args, 'dataset.delete {"id": "x"}'))
         self.assertIsNotNone(check("account_action", args, 'dataset.delete {"id":"y"}'))

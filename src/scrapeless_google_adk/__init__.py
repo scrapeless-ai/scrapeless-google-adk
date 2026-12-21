@@ -11,7 +11,7 @@ from .jobs import (
     scrape_start,
 )
 from .pages import google_page, scrape_html, scrape_markdown, scrape_screenshot
-from .platform import account_action, proxy_config
+from .platform import account_action
 from .search import google_search, search_result, shopping_search, web_search
 from .sources import (
     amazon_scrape,
@@ -34,7 +34,6 @@ __all__ = [
     "google_search",
     "google_trends",
     "google_vertical",
-    "proxy_config",
     "scrape_html",
     "scrape_markdown",
     "scrape_result",

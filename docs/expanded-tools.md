@@ -71,38 +71,13 @@ In your receiving application, use
 with the original request bytes. Reject verification errors and deduplicate
 deliveries by message ID. The application hosts the endpoint and holds the secret.
 
-## Browser and proxy
+## Agent Browser
 
 Install the browser extra. Call one `browser_session()` tool in sequence.
 Start with `open`, then `goto` with a user-supplied URL. Use `text`, `html`,
 `snapshot`, `screenshot`, `scroll`, `wait`, `wait_for`, `back` or `forward`.
 Always call `close` in a cleanup block. Use one tool instance per direct caller
 when passing `tool_context=None`. ADK sessions use separate connections.
-
-### Verify a proxy
-
-Set the gateway, username and password from your dashboard as shown in
-[.env.example](../.env.example). Export the settings in the host process.
-For the official CLI channel format you may instead set
-`SCRAPELESS_PROXY_REGION` to `ap`, `us` or `eu` and supply your Scrapeless API
-key. This opt-in mode uses a US target and a ten-minute session by default.
-Complete channel settings take priority. Partial settings fail validation.
-Static ISP requires separately assigned credentials.
-
-From the checkout, run the [proxy check](../examples/check_proxy.py). The first
-command tests HTTPS through the selected channel. The second opens a real
-browser. Both use traffic and the second also consumes browser time.
-
-```bash
-python examples/check_proxy.py residential
-python examples/check_proxy.py datacenter --browser
-```
-
-- `proxy_config(kind, verify=True)` as tool arguments tests an HTTPS request through the selected proxy. The default `verify=False` only validates local settings. Check `status`, `network_tested` and `ip_version`.
-- For the remote browser, pass `proxy_type` at `open`. Select `residential`, `datacenter`, `ipv6` or `isp`. The tool checks the host and browser against ipify using the same proxy credentials. It rejects redirects, non-public addresses, mismatched exits and IPv4 results for IPv6. It closes an unverified session before visiting the requested page. Never retry a failed proxy request without the proxy.
-- Choose a sticky session. Rotating channels can change exits between checks. Verification applies at open. It cannot guarantee an unchanged address after rotation or expiry. Independent IP ownership classification is outside the check.
-- The CLI-style IPv6 route did not return a verified IPv6 exit during testing. Static ISP needs an assigned resource. The browser service may require subscription access for custom proxies.
-- For a residential channel, optional overrides include `country`, `state`, `city`, `minutes` and `session_id`. Keep credentials and connection URLs out of prompts. Use `platform.proxy_url` only in trusted application code.
 
 ### Session controls
 
@@ -141,7 +116,7 @@ An operator confirmation alone cannot establish that sign-in succeeded.
 
 ## Optional account operations
 
-The built-in agent registers 21 tools by default. Enable the remaining tool with
+The built-in agent registers 20 tools by default. Enable the remaining tool with
 `SCRAPELESS_ACCOUNT_ACTIONS=profile.list,session.list`, for example. An explicit
 agent command can be `profile.list {"page_size": 5}`. Direct callers use
 `sc.account_action(allowed=["profile.list"])` and pass `operation` and

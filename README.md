@@ -80,7 +80,7 @@ Read `page.json` for the excerpt and separate title and price matches. A matchin
 
 ## Add tools to an agent
 
-The [built-in agent](src/scrapeless_google_adk/research_agent.py) registers 21 [tools](#tool-reference) by default. A separate account tool appears when the host enables specific operations. The model selects tools for each request. Enable the products you plan to use. For single pages and crawl starting points, provide the exact authorized URL in your message. The built-in agent checks it against your message before calling the tool.
+The [built-in agent](src/scrapeless_google_adk/research_agent.py) registers 20 [tools](#tool-reference) by default. A separate account tool appears when the host enables specific operations. The model selects tools for each request. Enable the products you plan to use. For single pages and crawl starting points, provide the exact authorized URL in your message. The built-in agent checks it against your message before calling the tool.
 
 To register a smaller set of nine tools on your own agent, set `SCRAPELESS_API_KEY` and use the example below. Each constructor returns an ADK `FunctionTool`. The snippet defines the agent without making a request. The built-in agent also checks URLs, screens shopping results and polls pending jobs.
 
@@ -212,8 +212,7 @@ Each tool returns a Python dictionary with `status` set to `success`, `pending` 
 | Source jobs | `source_result()` | Resume Trends, vertical, Amazon and TikTok jobs with the original ID and limit. |
 | Crawl | `scrape_start()`, `scrape_result()`, `crawl_cancel()` | Read one URL or a batch. Preserve the batch flag. Cancellation applies to a site crawl only. |
 | Web Unlocker | `scrape_screenshot()`, `google_page()` | Save a PNG locally or request Google specialist page text where available. |
-| Agent Browser | `browser_session()` | Open a remote session, verify a selected proxy, navigate, inspect, capture and close. See [browser options and handoff](docs/expanded-tools.md#browser-and-proxy). |
-| Proxy | `proxy_config()` | Check settings locally or use `verify=True` for an HTTPS exit check. See the [proxy example](examples/check_proxy.py). |
+| Agent Browser | `browser_session()` | Open a remote session, navigate, inspect, capture and close. See [browser options and handoff](docs/expanded-tools.md#agent-browser). |
 | Optional account access | `account_action()` | Allow individual extension, profile, session, actor and storage operations. Disabled by default. |
 
 `web_search()` is an alias of `google_search()`. Both register as `google_search`. Choose one.

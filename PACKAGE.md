@@ -87,10 +87,10 @@ with the same directory. For a new search, use a new directory.
 
 ## Run the built-in agent
 
-The built-in agent registers 21 tools. It supports search, Trends, Amazon,
-TikTok, single and batch retrieval, site crawls, screenshots, browser sessions,
-proxy exit verification and ten AI Scraper engines. Install the browser
-extra to open remote sessions. With a custom proxy, the tool compares the host and browser exits at startup. It closes the session if the check fails. Account operations require a separate, explicit
+The built-in agent registers 20 tools by default. It supports search, Trends, Amazon,
+TikTok, single and batch retrieval, site crawls, screenshots, browser sessions
+and ten AI Scraper engines. Install the browser
+extra to open remote sessions. Account operations require a separate, explicit
 allowlist in the host application. Service availability varies by endpoint.
 Google specialist URLs use best-effort page text. Google Trends related topics
 may return an unsupported data type error.

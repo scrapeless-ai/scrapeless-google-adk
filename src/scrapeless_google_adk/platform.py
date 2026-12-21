@@ -1,15 +1,12 @@
 """Account actions use an explicit, application-owned permission list."""
 
 import asyncio
-import ipaddress
 import json
-import os
 import re
-import secrets
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 import requests
 from google.adk.tools import FunctionTool
@@ -28,147 +25,6 @@ from scrapeless.types.storage import (
 )
 
 from ._common import client, error, request_error, valid_id
-
-
-def proxy_url(
-    kind: str,
-    country: str = "",
-    state: str = "",
-    city: str = "",
-    minutes: int = 0,
-    session_id: str = "",
-    *,
-    api_key: str | None = None,
-) -> str:
-    """Return a connection URL to the host application only. Never send it to an LLM."""
-    if kind not in ("residential", "isp", "datacenter", "ipv6"):
-        raise ValueError("Invalid proxy type.")
-    prefix = "SCRAPELESS_PROXY_" + kind.upper() + "_"
-    gateway, user, password = (
-        os.getenv(prefix + k, "") for k in ("GATEWAY", "USERNAME", "PASSWORD")
-    )
-    # Explicit opt-in to the same gateway syntax as the official CLI.
-    # Never send an account API key to an arbitrary gateway.
-    region = os.getenv("SCRAPELESS_PROXY_REGION", "")
-    if (
-        not any((gateway, user, password))
-        and region in ("ap", "us", "eu")
-        and kind != "isp"
-    ):
-        gateway = f"gw-{region}.scrapeless.io:8789"
-        password = (
-            api_key or os.getenv("SCRAPELESS_API_KEY") or os.getenv("SCRAPELESS_KEY")
-        )
-        user = f"CHANNEL-proxy.{kind}-country_{country.upper() or 'US'}-r_{minutes or 10}m-s_{session_id or secrets.token_hex(6)}"
-    if (
-        not user
-        or not password
-        or not re.fullmatch(r"[A-Za-z0-9.-]+:[0-9]{1,5}", gateway)
-        or not urlsplit("http://" + gateway).port
-    ):
-        raise ValueError("Configure this channel's gateway, username and password.")
-    if not 0 <= minutes <= 60 or any(
-        v and not re.fullmatch(r"[a-zA-Z0-9_]{1,48}", v)
-        for v in (country, state, city, session_id)
-    ):
-        raise ValueError("Invalid proxy options.")
-    if country and not re.fullmatch("[A-Za-z]{2}", country):
-        raise ValueError("Invalid country.")
-    if country or state or city or minutes or session_id:
-        if kind == "isp" or (
-            kind != "residential" and not user.startswith(f"CHANNEL-proxy.{kind}-")
-        ):
-            raise ValueError("Use the full dashboard username for this channel.")
-        base = re.split(r"-(?:country|state|city|r|s)_", user)[0]
-        existing = dict(re.findall(r"-(country|state|city|r|s)_([^-]+)", user))
-        changed = country and country.upper() != existing.get("country")
-        options = {
-            "country": country.upper() or existing.get("country"),
-            "state": state or (None if changed else existing.get("state")),
-            "city": city or (None if changed or state else existing.get("city")),
-            "r": f"{minutes}m" if minutes else existing.get("r", "10m"),
-            "s": session_id or existing.get("s") or secrets.token_hex(6),
-        }
-        user = base + "".join(f"-{key}_{val}" for key, val in options.items() if val)
-    return f"http://{quote(user, safe='')}:{quote(password, safe='')}@{gateway}"
-
-
-def exit_endpoint(kind):
-    return (
-        "https://api6.ipify.org?format=json"
-        if kind == "ipv6"
-        else "https://api64.ipify.org?format=json"
-    )
-
-
-def parse_exit(kind, data):
-    if not isinstance(data, dict) or not isinstance(data.get("ip"), str):
-        raise TypeError("Missing proxy exit.")
-    ip = ipaddress.ip_address(data["ip"])
-    if (
-        not ip.is_global
-        or ip.is_multicast
-        or (kind == "ipv6" and (ip.version != 6 or ip.ipv4_mapped))
-    ):
-        raise ValueError("Unexpected proxy exit.")
-    return ip
-
-
-def proxy_exit(kind, address):
-    with requests.Session() as session:
-        session.trust_env = False
-        r = session.get(
-            exit_endpoint(kind),
-            proxies={"https": address},
-            timeout=(10, 15),
-            headers={"Cache-Control": "no-cache"},
-            allow_redirects=False,
-        )
-        if r.status_code != 200:
-            raise ValueError("Proxy probe failed.")
-        return parse_exit(kind, r.json())
-
-
-def proxy_config(*, api_key=None):
-    async def proxy_config(
-        kind: str,
-        country: str = "",
-        state: str = "",
-        city: str = "",
-        minutes: int = 0,
-        session_id: str = "",
-        verify: bool = False,
-    ) -> dict:
-        """Check residential, isp, datacenter or ipv6 settings. Use verify=true for an actual HTTPS exit check via ipify. Credentials and IPs stay private."""
-        try:
-            address = proxy_url(
-                kind, country, state, city, minutes, session_id, api_key=api_key
-            )
-        except ValueError:
-            return error("Check the channel configuration and options.")
-        result = {
-            "status": "success",
-            "configured": True,
-            "kind": kind,
-            "network_tested": verify,
-        }
-        if verify:
-            try:
-                result["ip_version"] = (
-                    await asyncio.to_thread(proxy_exit, kind, address)
-                ).version
-            except (RequestException, ValueError, TypeError):
-                return {
-                    **result,
-                    **error(
-                        "No verified IPv6 exit."
-                        if kind == "ipv6"
-                        else "The configured proxy failed the HTTPS exit check."
-                    ),
-                }
-        return result
-
-    return FunctionTool(proxy_config)
 
 
 def verify_webhook(payload: bytes, headers: dict, secret: str):

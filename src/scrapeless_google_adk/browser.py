@@ -4,25 +4,13 @@ import asyncio
 import json
 import secrets
 from contextlib import suppress
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 from google.adk.tools import FunctionTool, ToolContext
 
 from ._common import client, error, valid_id, valid_url
 from .browser_support import Diagnostics, fingerprint_option, live_view, save_trace
 from .pages import save_capture
-from .platform import exit_endpoint, parse_exit, proxy_exit, proxy_url
-
-
-def _probe_destination(url, kind):
-    parsed = urlsplit(url)
-    return (
-        parsed.scheme == "https"
-        and parsed.hostname == urlsplit(exit_endpoint(kind)).hostname
-        and parsed.port in (None, 443)
-        and parsed.username is None
-        and parsed.path in ("", "/")
-    )
 
 
 class Browser:
@@ -36,7 +24,6 @@ class Browser:
         self.record = False
         self.tracing = False
         self.trace = {}
-        self.route = {}
         self.diagnostics = None
 
     async def finish_trace(self):
@@ -67,9 +54,7 @@ class Browser:
         self,
         profile,
         record,
-        proxy_type,
         country,
-        proxy_options,
         *,
         ttl=180,
         extensions=(),
@@ -93,49 +78,13 @@ class Browser:
             options["extensionIds"] = ",".join(extensions)
         if fingerprint:
             options["fingerprint"] = fingerprint
-        if proxy_type:
-            address = proxy_url(
-                proxy_type, country=country, api_key=self.key, **proxy_options
-            )
-            # The remote v2 endpoint treats the URL acronym as case sensitive.
-            options["proxyURL"] = address
-            expected = await asyncio.to_thread(proxy_exit, proxy_type, address)
-        else:
-            options["proxyCountry"] = country or "ANY"
+        options["proxyCountry"] = country or "ANY"
         self.driver = await async_playwright().start()
         endpoint = "wss://browser.scrapeless.com/api/v2/browser?" + urlencode(options)
         self.connection = await self.driver.chromium.connect_over_cdp(
             endpoint, timeout=45000
         )
         context = self.connection.contexts[0]
-        if proxy_type:
-            probe = await context.new_page()
-            try:
-                r = await probe.goto(
-                    exit_endpoint(proxy_type),
-                    wait_until="domcontentloaded",
-                    timeout=25000,
-                )
-                if (
-                    not r
-                    or r.status != 200
-                    or not _probe_destination(r.url, proxy_type)
-                    or not _probe_destination(probe.url, proxy_type)
-                    or r.request.redirected_from
-                ):
-                    raise ValueError
-                actual = parse_exit(
-                    proxy_type, json.loads(await probe.locator("body").inner_text())
-                )
-                if actual != expected:
-                    raise ValueError
-                self.route = {
-                    "proxy_type": proxy_type,
-                    "exit_verified": True,
-                    "ip_version": actual.version,
-                }
-            finally:
-                await probe.close()
         self.page = await context.new_page()
         self.page.set_default_timeout(15000)
         self.diagnostics = Diagnostics(self.page)
@@ -280,31 +229,21 @@ def browser_session(
         seconds: int = 1,
         record: bool = False,
         profile_id: str = "",
-        proxy_type: str = "",
         country: str = "",
-        state: str = "",
-        city: str = "",
-        minutes: int = 0,
-        session_id: str = "",
         ttl: int = 180,
         extension_ids: list[str] | None = None,
         fingerprint: str = "",
         local_trace: bool = False,
         persist_profile: bool = False,
     ) -> dict:
-        """Use open (ttl in seconds, allowed extension_ids, fingerprint preset, record, local_trace or proxy_type), goto, back, forward, click, fill, press, wait, wait_for, scroll, text, html, snapshot, screenshot, live, replay, devtools (optional selector), mfa, mfa_wait or close. Never pass authentication codes. Close after use."""
+        """Use open (ttl in seconds, allowed extension_ids, fingerprint preset, record or local_trace), goto, back, forward, click, fill, press, wait, wait_for, scroll, text, html, snapshot, screenshot, live, replay, devtools (optional selector), mfa, mfa_wait or close. Never pass authentication codes. Close after use."""
         ctx = getattr(tool_context, "session", None)
         session = (ctx.app_name, ctx.user_id, ctx.id) if ctx else None
         extensions = extension_ids or []
         if action != "open" and (
             profile_id
             or record
-            or proxy_type
             or country
-            or state
-            or city
-            or minutes
-            or session_id
             or extensions
             or fingerprint
             or local_trace
@@ -349,8 +288,6 @@ def browser_session(
             or (country and not (country.isalpha() and len(country) == 2))
         ):
             return error("Invalid browser options.")
-        if (state or city or minutes or session_id) and not proxy_type:
-            return error("Select a proxy channel for region or session overrides.")
         if action == "open" and session not in sessions:
             sessions[session] = Browser(token)
         browser = sessions.get(session)
@@ -368,14 +305,7 @@ def browser_session(
                     await browser.connect(
                         profile_id,
                         record,
-                        proxy_type,
                         country.upper(),
-                        {
-                            "state": state,
-                            "city": city,
-                            "minutes": minutes,
-                            "session_id": session_id,
-                        },
                         ttl=ttl,
                         extensions=extensions,
                         fingerprint=presets.get(fingerprint, ""),
@@ -388,7 +318,6 @@ def browser_session(
                         "recording": record,
                         "session_name": browser.name,
                         "ttl": ttl,
-                        **browser.route,
                     }
                 if action == "close":
                     sessions.pop(session, None)
@@ -419,10 +348,6 @@ def browser_session(
                     sessions.pop(session, None)
                     with suppress(Exception):
                         await browser.close()
-                if action == "open" and proxy_type:
-                    return error(
-                        "Could not verify the requested proxy route. Session closed."
-                    )
                 return error(
                     "Browser operation failed. Check the session, target and configuration."
                 )

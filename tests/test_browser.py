@@ -1,4 +1,3 @@
-import ipaddress
 import json
 import os
 import unittest
@@ -10,10 +9,8 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
-import requests
-
 import scrapeless_google_adk as sc
-from scrapeless_google_adk import browser_support, platform
+from scrapeless_google_adk import browser_support
 from scrapeless_google_adk.browser import Browser
 
 
@@ -21,7 +18,7 @@ async def run(tool, **args):
     return await tool.run_async(args=args, tool_context=None)
 
 
-class BrowserProxyTests(unittest.IsolatedAsyncioTestCase):
+class BrowserTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(
@@ -29,86 +26,24 @@ class BrowserProxyTests(unittest.IsolatedAsyncioTestCase):
                 os.environ,
                 {
                     "SCRAPELESS_API_KEY": "private-key",
-                    "SCRAPELESS_PROXY_REGION": "ap",
                     "SCRAPELESS_ARTIFACT_DIR": str(self.folder),
                 },
                 clear=True,
             )
         )
 
-    def test_host_channel_isolation(self):
-        for k in ("residential", "datacenter", "ipv6"):
-            url = urlsplit(
-                platform.proxy_url(k, country="US", minutes=7, session_id="fixed")
-            )
-            self.assertEqual(url.hostname, "gw-ap.scrapeless.io")
-            self.assertEqual(url.username, f"CHANNEL-proxy.{k}-country_US-r_7m-s_fixed")
-        with self.assertRaises(ValueError):
-            platform.proxy_url("isp")
-        os.environ["SCRAPELESS_PROXY_DATACENTER_GATEWAY"] = "example.com:3128"
-        with self.assertRaises(ValueError):
-            platform.proxy_url("datacenter")
-        os.environ["SCRAPELESS_PROXY_REGION"] = "example.com"
-        with self.assertRaises(ValueError):
-            platform.proxy_url("ipv6")
-
-    @patch("scrapeless_google_adk.platform.requests.Session")
-    async def test_probe_requires_real_ipv6_and_masks_failures(self, session):
-        http = session.return_value.__enter__.return_value
-        r = http.get.return_value
-        r.status_code = 200
-        tool = sc.proxy_config()
-        result = await run(tool, kind="ipv6")
-        http.get.assert_not_called()
-        self.assertFalse(result["network_tested"])
-        for value in ("127.0.0.1", "8.8.8.8", "::ffff:8.8.8.8", "not-an-ip", "::1"):
-            r.json.return_value = {"ip": value}
-            self.assertEqual(
-                (await run(tool, kind="ipv6", verify=True))["status"], "error"
-            )
-        r.json.return_value = {"ip": "2606:4700:4700::1111"}
-        result = await run(tool, kind="ipv6", verify=True)
-        self.assertEqual(result["ip_version"], 6)
-        self.assertTrue(result["network_tested"])
-        self.assertFalse(http.trust_env)
-        self.assertFalse(http.get.call_args.kwargs["allow_redirects"])
-        self.assertIn("https", http.get.call_args.kwargs["proxies"])
-        self.assertNotIn("2606", str(result))
-        http.get.side_effect = requests.exceptions.ProxyError("private-key")
-        result = await run(tool, kind="residential", verify=True)
-        self.assertEqual(result["status"], "error")
-        self.assertNotIn("private-key", str(result))
-
     def mock_browser(self):
         pw = self.enterContext(patch("playwright.async_api.async_playwright"))
         driver = Mock(stop=AsyncMock())
         pw.return_value.start = AsyncMock(return_value=driver)
-        probe = Mock(close=AsyncMock(), url=platform.exit_endpoint("datacenter"))
-        probe.goto = AsyncMock(
-            return_value=NS(
-                url=probe.url + "&source=test",
-                status=200,
-                request=NS(redirected_from=None),
-            )
-        )
-        probe.locator.return_value.inner_text = AsyncMock(
-            return_value='{"ip":"8.8.8.8"}'
-        )
-        page = Mock()
-        ctx = Mock(new_page=AsyncMock(side_effect=[probe, page]))
+        ctx = Mock(new_page=AsyncMock(return_value=Mock()))
         connection = Mock(contexts=[ctx], close=AsyncMock())
         driver.chromium.connect_over_cdp = AsyncMock(return_value=connection)
-        self.enterContext(
-            patch(
-                "scrapeless_google_adk.browser.proxy_exit",
-                return_value=ipaddress.ip_address("8.8.8.8"),
-            )
-        )
-        return driver, probe, connection, ctx
+        return driver, connection, ctx
 
     @unittest.skipUnless(find_spec("playwright"), "optional browser extra")
-    async def test_browser_v2_options_and_same_exit(self):
-        driver, probe, connection, _ = self.mock_browser()
+    async def test_browser_v2_options(self):
+        driver, connection, ctx = self.mock_browser()
         fp = {
             "screen": {"width": 1200, "height": 900},
             "localization": {"timezone": "America/Chicago"},
@@ -125,38 +60,33 @@ class BrowserProxyTests(unittest.IsolatedAsyncioTestCase):
             persist_profile=True,
             record=True,
             fingerprint="desktop",
-            proxy_type="datacenter",
+            country="us",
         )
-        self.assertTrue(result["exit_verified"])
+        self.assertEqual(result["status"], "success")
         options = parse_qs(
             urlsplit(driver.chromium.connect_over_cdp.await_args.args[0]).query
         )
-        self.assertIn("proxyURL", options)
-        self.assertNotIn("proxyUrl", options)
-        self.assertNotIn("proxyCountry", options)
+        self.assertEqual(options["proxyCountry"], ["US"])
+        self.assertNotIn("proxyURL", options)
         self.assertEqual(options["extensionIds"], ["ext1,ext2"])
         self.assertEqual(options["sessionTTL"], ["240"])
         self.assertEqual(options["profilePersist"], ["true"])
         self.assertEqual(options["sessionRecording"], ["true"])
         self.assertEqual(json.loads(options["fingerprint"][0]), fp)
         self.assertNotIn("private-key", str(result))
-        self.assertNotIn("8.8.8.8", str(result))
-        probe.close.assert_awaited_once()
+        ctx.new_page.assert_awaited_once()
         await run(b, action="close")
         connection.close.assert_awaited_once()
 
     @unittest.skipUnless(find_spec("playwright"), "optional browser extra")
-    async def test_no_navigation_after_different_exit(self):
-        driver, probe, connection, ctx = self.mock_browser()
-        probe.locator.return_value.inner_text.return_value = '{"ip":"1.1.1.1"}'
+    async def test_open_failure_closes_session(self):
+        driver, connection, ctx = self.mock_browser()
+        ctx.new_page.side_effect = RuntimeError("private-key")
         b = sc.browser_session()
-        r = await run(b, action="open", proxy_type="datacenter")
-        self.assertEqual(r["status"], "error")
-        self.assertEqual(ctx.new_page.await_count, 1)
-        self.assertEqual(
-            (await run(b, action="goto", url="https://example.org/"))["status"], "error"
-        )
-        probe.close.assert_awaited_once()
+        result = await run(b, action="open")
+        self.assertEqual(result["status"], "error")
+        self.assertNotIn("private-key", str(result))
+        self.assertEqual((await run(b, action="text"))["status"], "error")
         connection.close.assert_awaited_once()
         driver.stop.assert_awaited_once()
 
